@@ -17,8 +17,11 @@ export const SYSTEM_DIAGRAM = `
 flowchart LR
   app[Application] -->|getSecret| store[Secret store]
   store -->|gRPC| backend[(Secret backend)]
+  click store "architecture/store/README.md"
 \`\`\`
 `
+
+export const OVERVIEW_DIAGRAM = SYSTEM_DIAGRAM.replace('architecture/store/README.md', 'secrets.md')
 
 export const DEFAULT_KEYS = 'levels: [unit, e2e]\naudit-from: 1\nscenario-levels: [e2e]'
 
@@ -96,7 +99,7 @@ verified: abc1234
 ### Overview
 
 The store. Documents: [secrets](secrets.md#sec-1--absence-is-only-not_found).
-${SYSTEM_DIAGRAM}
+${OVERVIEW_DIAGRAM}
 ### Documents
 
 | Document | Codes | Covers |
@@ -220,6 +223,48 @@ export function withUseCases (useCases = USE_CASES, component = COMPONENT) {
     'docs/architecture/store/secrets.md': edit(component, '### Decisions', `${useCases}### Decisions`)
   }
 }
+
+/** A second document of the store, with statement BAK-1. */
+export const BACKEND = `---
+type: architecture
+title: Backend
+codes: [BAK]
+verified: abc1234
+---
+
+# Backend
+
+## Design
+
+### Role
+
+Keeps the secrets.
+
+### Decisions
+
+None.
+
+### Findings
+
+None.
+
+### History
+
+None.
+
+### Verification
+
+None.
+
+## Specification
+
+#### BAK-1 · Reads are remote
+
+A read goes to the backend.
+
+- Test: unverified
+- Level: unit
+`
 
 /** The fixture's sequence diagram with its body replaced by `body`. */
 export const withScenarioBody = (body) => USE_CASES.replace(/sequenceDiagram\n[\s\S]*?\n```/, `sequenceDiagram\n${body}\n\`\`\``)

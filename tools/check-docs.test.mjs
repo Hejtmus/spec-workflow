@@ -4,8 +4,8 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
-import { check, slug, parseFrontMatter } from './check-docs.mjs'
-import { COMPONENT, DEFAULT_KEYS, INDEX, RFC, USE_CASES, WORKFLOW, docsIndex, edit, project, removeProjects, withScenarioBody, withUseCases } from './fixtures.mjs'
+import { analyze, check, slug, parseFrontMatter } from './check-docs.mjs'
+import { BACKEND, COMPONENT, DEFAULT_KEYS, INDEX, OVERVIEW_DIAGRAM, RFC, USE_CASES, WORKFLOW, docsIndex, edit, project, removeProjects, withScenarioBody, withUseCases } from './fixtures.mjs'
 
 afterEach(removeProjects)
 
@@ -31,6 +31,30 @@ function gitRepository (root) {
   git(root, 'init', '-q')
   git(root, 'commit', '-q', '--allow-empty', '-m', 'one')
   return { ancestor: git(root, 'rev-parse', '--short', 'HEAD'), outside: git(root, 'commit-tree', 'HEAD^{tree}', '-m', 'squashed').slice(0, 7) }
+}
+
+const SECRETS = 'docs/architecture/store/secrets.md'
+const mapWarnings = (root) => run(root).filter(e => e.rule === 'map').map(e => e.message)
+const INDEX_PATH = 'docs/architecture/store/README.md'
+
+/** The store's index with `diagram` as its Overview, and a scenario naming SEC-1 and BAK-1 of two documents. */
+function storeOf (diagram) {
+  return {
+    ...withUseCases(withScenarioBody('  participant A as Application\n  participant S as Secret store\n  A->>S: getSecret(name)\n  S-->>A: undefined (SEC-1), read remotely (BAK-1)')),
+    [INDEX_PATH]: edit(withUseCases()[INDEX_PATH], OVERVIEW_DIAGRAM, `\n\`\`\`mermaid\nflowchart LR\n${diagram}\n  click secrets "secrets.md"\n  click backend "backend.md"\n\`\`\`\n`),
+    'docs/architecture/store/backend.md': BACKEND
+  }
+}
+
+const reviewWarnings = (root) => run(root).filter(e => e.rule === 'reviewed').map(e => e.message)
+
+/** A project committed to a new git repository, and the short hash of that commit. */
+function reviewedProject () {
+  const root = project()
+  git(root, 'init', '-q')
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'reviewed')
+  return { root, hash: git(root, 'rev-parse', '--short', 'HEAD') }
 }
 
 describe('check-docs', () => {
@@ -375,8 +399,80 @@ describe('check-docs', () => {
     assert.deepEqual(parseFrontMatter(['---', 'architecture: ["a, b", c]', '---']).data.architecture, ['a, b', 'c'])
   })
 
+  test('a click target of a diagram exists', () => {
+    const root = project({ 'docs/README.md': edit(docsIndex(), 'click store "architecture/store/README.md"', 'click store "architecture/nowhere.md" "The store"') })
+    assert.deepEqual(rules(root), ['link: architecture/nowhere.md does not exist'])
+    assert.deepEqual(rules(project({ 'docs/README.md': edit(docsIndex(), 'click store "architecture/store/README.md"', 'click store href "https://example.com" _blank') })), [])
+  })
+
+  test('the system diagram links every top-level document and index, and an Overview every document of its directory, or a warning says so', () => {
+    assert.deepEqual(mapWarnings(project()), [])
+    const unlinked = project({
+      'docs/README.md': edit(docsIndex(), '  click store "architecture/store/README.md"\n', ''),
+      [INDEX_PATH]: edit(INDEX, '  click store "secrets.md"\n', '')
+    })
+    assert.deepEqual(mapWarnings(unlinked), [
+      'architecture/store/README.md is not on the system diagram: no node links to it (WORKFLOW §5.4)',
+      'secrets.md is not on the Overview diagram: no node links to it (WORKFLOW §5.4)'
+    ])
+  })
+
+  test('a relative docs directory maps the documents as an absolute one does', () => {
+    const root = project()
+    const cwd = process.cwd()
+    process.chdir(root)
+    try { assert.deepEqual(check('docs').entries.filter(e => e.rule === 'map'), []) } finally { process.chdir(cwd) }
+  })
+
+  test('two documents joined by a scenario are joined by an edge of the diagram that maps them, or a warning says so', () => {
+    const nodes = '  secrets[Secrets]\n  backend[(Backend)]'
+    assert.deepEqual(mapWarnings(project(storeOf(nodes))), ['scenario XJ1a joins backend.md and secrets.md, and the Overview diagram has no edge between backend and secrets'])
+    assert.deepEqual(mapWarnings(project(storeOf(`${nodes}\n  app[App] & secrets -->|reads| backend`))), [])
+    assert.deepEqual(mapWarnings(project(storeOf(`${nodes}\n  backend -- serves --- secrets`))), [])
+    assert.deepEqual(mapWarnings(project(storeOf('  subgraph s [Store]\n    secrets[Secrets]\n  end\n  backend[(Backend)] -.-> s'))), [])
+  })
+
+  test('docs/README.md keeps the flows across documents under ## Flows, with its own prefix', () => {
+    const withFlows = (flows) => edit(docsIndex(`${DEFAULT_KEYS}\nprefix: Y`), '## Documents', `## Flows\n\n${flows}\n\n## Documents`)
+    const flows = '| # | Use case | Actors | Statements |\n| :-- | :-- | :-- | :-- |\n| YJ1 | Read through the store | Application | |\n\n**YJ1a. The secret is read remotely.** SEC-1, BAK-1.'
+    assert.deepEqual(rules(project({ 'docs/README.md': withFlows(flows), 'docs/architecture/store/backend.md': BACKEND })), [])
+    assert.deepEqual(rules(project({ 'docs/README.md': withFlows('**YJ2a. Alone.** SEC-1.') })), ['use-case: YJ2a is a scenario of YJ2, which is not defined'])
+    assert.deepEqual(rules(project({ 'docs/README.md': withFlows('| ID | Where |\n| :-- | :-- |\n| XU1 | the store |') })), [])
+    assert.deepEqual(rules(project({ 'docs/README.md': withFlows('**XJ1a. Alone.** SEC-1.').replace('prefix: Y', 'prefix: X') })), ['front-matter: prefix X is also declared by README.md', 'use-case: XJ1a is a scenario of XJ1, which is not defined'])
+  })
+
+  test('reviewed names a commit in the history of HEAD', () => {
+    const root = project()
+    const { ancestor, outside } = gitRepository(root)
+    const review = (hash) => writeFileSync(join(root, SECRETS), edit(COMPONENT, 'verified: abc1234', `verified: abc1234\nreviewed: ${hash}`))
+    review('deadbee')
+    assert.deepEqual(rules(root), ['front-matter: reviewed deadbee is not known to git'])
+    review(outside)
+    assert.deepEqual(rules(root), [`front-matter: reviewed ${outside} is not in the history of HEAD`])
+  })
+
+  test('a statement, a Design entry and the prose of a section changed since the review are reported, and the Test and State lines are not', () => {
+    const { root, hash } = reviewedProject()
+    const reviewing = (component) => edit(component, 'verified: abc1234', `verified: abc1234\nreviewed: ${hash}`)
+    writeFileSync(join(root, SECRETS), reviewing(edit(COMPONENT, '- Test: none yet\n- Level: unit, e2e\n- State: new (RFC-0001)', '- Test: `src/secrets.test.ts`\n- Level: unit, e2e')))
+    assert.deepEqual(reviewWarnings(root), [])
+    const changed = edit(edit(edit(COMPONENT, 'only on NOT_FOUND.', 'only on NOT_FOUND, never on a timeout.'), '*Cost:* a cost.', '*Cost:* a larger cost.'), 'Stores secrets.', 'Stores and rotates secrets.')
+    writeFileSync(join(root, SECRETS), reviewing(edit(changed, '### Findings', '**XD2. Rotation is daily.** SEC-1.\n\n### Findings')))
+    assert.deepEqual(reviewWarnings(root), [`4 item(s) changed since the review at ${hash}: Role, XD1, XD2, SEC-1`])
+  })
+
+  test('the analysis lists each document with its review', () => {
+    const { root, hash } = reviewedProject()
+    writeFileSync(join(root, SECRETS), edit(COMPONENT, 'verified: abc1234', `verified: abc1234\nreviewed: ${hash}`))
+    const reviews = () => analyze(join(root, 'docs')).reviews.map(r => ({ path: r.path.slice(root.length + 1), reviewed: r.reviewed, changed: r.changed }))
+    assert.deepEqual(reviews(), [
+      { path: 'docs/architecture/store/README.md', reviewed: null, changed: [] },
+      { path: SECRETS, reviewed: hash, changed: [] }
+    ])
+  })
+
   test('commits keep their text, even when they are all digits', () => {
-    const { data } = parseFrontMatter(['---', 'number: 0012', 'depends: [3]', 'commits: [0123456, 1168253]', 'verified: 12345678901234567', '---'])
-    assert.deepEqual(data, { number: 12, depends: [3], commits: ['0123456', '1168253'], verified: '12345678901234567' })
+    const { data } = parseFrontMatter(['---', 'number: 0012', 'depends: [3]', 'commits: [0123456, 1168253]', 'verified: 12345678901234567', 'reviewed: 0123456', '---'])
+    assert.deepEqual(data, { number: 12, depends: [3], commits: ['0123456', '1168253'], verified: '12345678901234567', reviewed: '0123456' })
   })
 })

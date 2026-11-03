@@ -1,0 +1,84 @@
+import { test, describe, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { approve, highlight, reviewPage, wordDiff } from './review.mjs'
+import { COMPONENT, edit, project, removeProjects, withUseCases } from './fixtures.mjs'
+
+afterEach(removeProjects)
+
+const git = (root, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+const SECRETS = 'docs/architecture/store/secrets.md'
+
+/** A project with a use case, committed; returns it with the short hash of the commit. */
+function committedProject () {
+  const root = project(withUseCases())
+  git(root, 'init', '-q')
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'one')
+  return { root, hash: git(root, 'rev-parse', '--short', 'HEAD') }
+}
+
+/** secrets.md reviewed at `hash`, with SEC-1 and SEC-2 changed since. */
+function changeSecrets (root, hash) {
+  const component = readFileSync(join(root, SECRETS), 'utf-8')
+  const changed = edit(edit(component, 'only on NOT_FOUND.', 'only on NOT_FOUND, never on a timeout.'), 'Old versions are destroyed.', 'Old versions are destroyed after a day.')
+  writeFileSync(join(root, SECRETS), edit(changed, 'verified: abc1234', `verified: abc1234\nreviewed: ${hash}`))
+}
+
+describe('review', () => {
+  test('a word diff marks the removed words with del and the added ones with ins, line by line', () => {
+    assert.equal(wordDiff(['a b c'], ['a x c']), 'a <del>b</del> <ins>x</ins> c')
+    assert.equal(wordDiff(['a', 'b'], ['a', 'b c', 'd']), 'a\nb <ins>c</ins>\n<ins>d</ins>')
+    assert.equal(wordDiff(['a b', 'c'], ['a', 'c']), 'a <del>b</del>\nc')
+  })
+
+  test('a sequence diagram step naming a changed statement stands in a rect of its kind, and a flowchart node takes the class of its kind', () => {
+    const sequence = ['sequenceDiagram', '  A->>S: get', '  alt missing', '    S-->>A: undefined (SEC-1)', '  end', '  Note over A: kept (SEC-2)']
+    assert.deepEqual(highlight(sequence, { statements: new Map([['SEC-1', 'changed'], ['SEC-2', 'added']]), nodes: new Map() }), [
+      'sequenceDiagram', '  A->>S: get', '  alt missing',
+      '    rect rgba(154,103,0,0.15)', '      S-->>A: undefined (SEC-1)', '    end',
+      '  end',
+      '  rect rgba(26,127,55,0.15)', '    Note over A: kept (SEC-2)', '  end'
+    ])
+    assert.deepEqual(highlight(['flowchart LR', '  app --- XJ1 & XJ2'], { statements: new Map(), nodes: new Map([['XJ1', 'changed'], ['XJ2', 'added'], ['XJ9', 'changed']]) }), [
+      'flowchart LR', '  app --- XJ1 & XJ2',
+      '  classDef changed stroke:#9a6700,stroke-width:3px', '  class XJ1 changed',
+      '  classDef new stroke:#1a7f37,stroke-width:3px', '  class XJ2 new'
+    ])
+  })
+
+  test('the review page shows each changed document since its review, with word diffs, its highlighted diagrams, the system diagram and the RFCs', () => {
+    const { root, hash } = committedProject()
+    changeSecrets(root, hash)
+    const page = reviewPage(join(root, 'docs'), { since: hash, out: join(root, 'review.md') })
+    assert.ok(page.includes(`<summary><b>architecture/store/secrets.md</b>: 2 statements changed since ${hash}</summary>`), page)
+    assert.ok(!page.includes('<b>architecture/store/README.md</b>'))
+    assert.ok(page.includes('> `getSecret` returns `undefined` only on <del>NOT_FOUND.</del> <ins>NOT_FOUND, never on a timeout.</ins>'))
+    assert.ok(page.includes('    rect rgba(154,103,0,0.15)\n      S-->>A: undefined (SEC-1)\n    end'))
+    assert.ok(page.includes('  app --- XJ1\n  classDef changed stroke:#9a6700,stroke-width:3px\n  class XJ1 changed'))
+    assert.ok(page.includes('  click store "architecture/store/README.md"\n  classDef changed stroke:#9a6700,stroke-width:3px\n  class store changed'))
+    assert.ok(page.includes('- [RFC-0001: Cleanup](docs/rfcs/0001-cleanup.md), draft: SEC-2'))
+  })
+
+  test('a document without changes since its review is left out', () => {
+    const { root, hash } = committedProject()
+    writeFileSync(join(root, SECRETS), edit(readFileSync(join(root, SECRETS), 'utf-8'), 'verified: abc1234', `verified: abc1234\nreviewed: ${hash}`))
+    assert.ok(reviewPage(join(root, 'docs'), { since: hash }).includes('No document changed since its review.'))
+  })
+
+  test('approving sets reviewed to HEAD, and refuses a document with changes that are not committed', () => {
+    const { root, hash } = committedProject()
+    assert.deepEqual(approve(join(root, 'docs'), [join(root, SECRETS)]), { approved: [`${SECRETS.slice(5)} reviewed at ${hash}`], errors: [] })
+    assert.ok(readFileSync(join(root, SECRETS), 'utf-8').includes(`verified: abc1234\nreviewed: ${hash}\n---`))
+    git(root, 'commit', '-q', '-am', 'reviewed')
+    const head = git(root, 'rev-parse', '--short', 'HEAD')
+    approve(join(root, 'docs'), [join(root, SECRETS)])
+    assert.ok(readFileSync(join(root, SECRETS), 'utf-8').includes(`verified: abc1234\nreviewed: ${head}\n---`))
+    git(root, 'commit', '-q', '-am', 'reviewed again')
+    changeSecrets(root, head)
+    assert.deepEqual(approve(join(root, 'docs'), [join(root, SECRETS)]).errors, [`${SECRETS.slice(5)} has changes that are not committed: commit them, then approve`])
+    assert.deepEqual(approve(join(root, 'docs'), [join(root, 'docs/rfcs/0001-cleanup.md')]).errors, ['rfcs/0001-cleanup.md is not an architecture document'])
+  })
+})

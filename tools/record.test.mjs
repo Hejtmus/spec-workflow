@@ -25,6 +25,15 @@ function recordedProject (cases, overrides = {}) {
 const recordOf = (root, build = 'passed', deferred = []) => record({ docsDir: join(root, 'docs'), junit: [{ level: 'unit', path: join(root, 'report.xml') }], deferred, build }).record
 
 describe('record', () => {
+  test('a document is reviewed when its reviewed commit is set and nothing changed since, and an unreviewed one does not block a release', () => {
+    const root = recordedProject(['<testcase name="SEC-1: reads"/>'])
+    const hash = git(root, 'rev-parse', '--short', 'HEAD')
+    writeFileSync(join(root, 'docs/architecture/store/secrets.md'), edit(COMPONENT, 'verified: abc1234', `verified: abc1234\nreviewed: ${hash}`))
+    const verification = recordOf(root)
+    assert.deepEqual(verification.documents, { total: 2, reviewed: 1, unreviewed: ['architecture/store/README.md'] })
+    assert.equal(verification.releasable, true)
+  })
+
   test('the record states the commit, the checks, the statements, the tests and the packages', () => {
     const root = recordedProject(['<testcase name="SEC-1: reads"/>', '<testcase name="unrelated"/>', '<testcase name="later"><skipped/></testcase>'], { 'docs/architecture/store/secrets.md': UNVERIFIED })
     const verification = recordOf(root)
@@ -36,6 +45,7 @@ describe('record', () => {
       created: undefined,
       checks: { spec_check: 'passed', build: 'passed', tests: 'passed', test_traceability: 'passed', release_impact: 'passed' },
       statements: { total: 2, verified: 1, unverified: ['SEC-3'], new: ['SEC-2'], without_scenario: [] },
+      documents: { total: 2, reviewed: 0, unreviewed: ['architecture/store/README.md', 'architecture/store/secrets.md'] },
       use_cases: { total: 0, verified: 0, unverified: [], new: [] },
       scenarios: { total: 0, verified: 0, unverified: [], new: [], uncovered: { unit: [], e2e: [] } },
       tests: { total: 3, passed: 2, failed: 0, skipped: 1, carrying_ids: 1, levels: { unit: { total: 3, passed: 2, failed: 0, skipped: 1 } } },

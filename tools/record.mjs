@@ -8,7 +8,7 @@
  * writes the record. Prints what each checker found, and exits 1 unless every check passed.
  */
 import { writeFileSync, existsSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { analyze, printReport } from './check-docs.mjs'
@@ -50,6 +50,12 @@ function statementSummary (statements, verified) {
   }
 }
 
+/** The architecture documents, and those changed since their review or never reviewed (WORKFLOW §5.6). */
+function documentSummary (reviews, docsDir) {
+  const unreviewed = reviews.filter(r => r.reviewed === null || r.changed.length > 0).map(r => relative(docsDir, r.path)).sort()
+  return { total: reviews.length, reviewed: reviews.length - unreviewed.length, unreviewed }
+}
+
 const workflowOf = (docs) => String(docs.find(d => d.front?.type === 'docs-index')?.front.workflow ?? '')
 
 /** The verification record of the working tree, and the reports of the checkers behind it. */
@@ -73,6 +79,7 @@ function record ({ docsDir, junit, deferred = [], build }) {
       created: new Date().toISOString(),
       checks,
       statements: { ...statementSummary(docs.statements, results.verified), without_scenario: [...docs.withoutScenario].sort(byId) },
+      documents: documentSummary(docs.reviews, resolve(docsDir)),
       use_cases: results.useCases,
       scenarios: results.scenarios,
       tests,

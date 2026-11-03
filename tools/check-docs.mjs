@@ -8,7 +8,7 @@
  * Prints `path:line: rule: message` for every error and warning, and exits 1 when there is an error.
  */
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
-import { join, relative, dirname, resolve, basename } from 'node:path'
+import { join, relative, dirname, resolve, basename, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
@@ -23,13 +23,14 @@ const DESIGN_SECTIONS = {
 const CRITIQUE_PARAGRAPHS = ['**Pros**', '**Cons & trade-offs**', '**Blindspots & missed edge cases**']
 const KEYS = {
   workflow: { required: ['version'], optional: [] },
-  'docs-index': { required: ['workflow', 'levels'], optional: ['sources', 'audit-from', 'scenario-levels'] },
-  architecture: { required: ['title', 'codes', 'verified'], optional: ['prefix', 'conforms'] },
-  'architecture-index': { required: ['title', 'prefix', 'codes', 'verified'], optional: ['conforms'] },
+  'docs-index': { required: ['workflow', 'levels'], optional: ['sources', 'audit-from', 'scenario-levels', 'prefix'] },
+  architecture: { required: ['title', 'codes', 'verified'], optional: ['prefix', 'conforms', 'reviewed'] },
+  'architecture-index': { required: ['title', 'prefix', 'codes', 'verified'], optional: ['conforms', 'reviewed'] },
   'rfc-index': { required: [], optional: [] },
+  map: { required: [], optional: [] },
   rfc: { required: ['number', 'title', 'status', 'commit-subject'], optional: ['commits', 'depends', 'architecture', 'sections', 'changes', 'audit'] }
 }
-const COMMIT_KEYS = new Set(['commits', 'verified'])
+const COMMIT_KEYS = new Set(['commits', 'verified', 'reviewed'])
 const RFC_STATUSES = ['draft', 'auditing', 'implemented', 'withdrawn']
 const WITH_COMMITS = ['auditing', 'implemented']
 const STATEMENT_HEADING = /^(~~)?([A-Z]+)-(\d+) · (.+?)(~~)?$/
@@ -161,8 +162,8 @@ function parseHeadings (lines) {
   })
 }
 
-function readDocument (path) {
-  const raw = readFileSync(path, 'utf-8').split('\n')
+function readDocument (path, text = readFileSync(path, 'utf-8')) {
+  const raw = text.split('\n')
   const front = parseFrontMatter(raw)
   const bodyStart = front?.bodyStart ?? 0
   const blocks = fencedBlocks(raw)
@@ -182,11 +183,15 @@ function checkKeys (doc, report) {
   for (const key of relaxed) if (doc.front[key] === undefined) report.error(doc.path, 1, 'front-matter', `missing key '${key}'`)
 }
 
+function checkPrefix (doc, report) {
+  if (doc.front.prefix !== undefined && !/^[A-Z]+$/.test(doc.front.prefix)) report.error(doc.path, 1, 'front-matter', 'prefix must be capital letters')
+}
+
 function checkArchitectureKeys (doc, report) {
   const inDirectory = doc.index !== undefined
   if (inDirectory && doc.front.prefix !== undefined) report.error(doc.path, 1, 'front-matter', 'a document in a directory takes its prefix from the index; remove `prefix`')
   if (!inDirectory && doc.front.type === 'architecture' && doc.front.conforms !== false && doc.front.prefix === undefined) report.error(doc.path, 1, 'front-matter', "missing key 'prefix'")
-  if (doc.front.prefix !== undefined && !/^[A-Z]+$/.test(doc.front.prefix)) report.error(doc.path, 1, 'front-matter', 'prefix must be capital letters')
+  checkPrefix(doc, report)
   if (doc.front.codes !== undefined && (!Array.isArray(doc.front.codes) || doc.front.codes.some(c => !/^[A-Z]+$/.test(c)))) report.error(doc.path, 1, 'front-matter', 'codes must be a list of capital-letter codes')
   if (doc.front.conforms !== undefined && doc.front.conforms !== false) report.error(doc.path, 1, 'front-matter', 'conforms may only be false')
 }
@@ -205,6 +210,7 @@ function checkFrontMatter (doc, report) {
   checkKeys(doc, report)
   if (doc.front.type === 'architecture' || doc.front.type === 'architecture-index') checkArchitectureKeys(doc, report)
   if (doc.front.type === 'rfc') checkRfcKeys(doc, report)
+  if (doc.front.type === 'docs-index') checkPrefix(doc, report)
 }
 
 function checkUniqueDeclarations (docs, report) {
@@ -381,7 +387,7 @@ function checkStatement (doc, heading, context, report) {
   const { test, state, level } = statementFields(doc, heading)
   if (state !== undefined && !STATE_VALUE.test(state.value)) report.error(doc.path, state.line + 1, 'statement', `invalid State '${state.value}'`)
   if ((struckOpen !== undefined) !== (stateOf(state) === 'removed')) report.error(doc.path, heading.line + 1, 'statement', 'a removed statement is struck through, and only a removed one')
-  const statement = { id, doc, line: heading.line, state: stateOf(state), text: statementText(doc, heading), test: checkTestLine(doc, heading, id, test, state, report), levels: [] }
+  const statement = { id, title: match[4], doc, line: heading.line, state: stateOf(state), text: statementText(doc, heading), test: checkTestLine(doc, heading, id, test, state, report), levels: [] }
   if (statement.state !== 'removed') statement.levels = checkLevelLine(doc, heading, id, level, context.levels, report)
   if (statement.test?.kind === 'files' && statement.state !== 'removed') checkTestFiles(doc, statement, test.line, context.root, report)
   return statement
@@ -483,6 +489,212 @@ function checkDiagramPlacement (doc, specification, report) {
   }
 }
 
+// ─── Maps ───────────────────────────────────────────────────────────────────
+
+const CLICK = /^click\s+([\w-]+)\s+(?:href\s+)?"([^"]+)"/
+const FLOWCHART_STATEMENTS = new Set(['subgraph', 'end', 'click', 'classDef', 'class', 'style', 'linkStyle', 'direction'])
+const LINK = /\s*<?(?:-{2,}|={2,}|-\.+-)(?:>|-)?(?:[ox](?=\s))?\s*/
+const LINK_TEXT = /(?:--|==|-\.)\s+[^\s>=.-][^>]*?\s+(?:-->|---|==>|===|\.->|\.-)/g
+
+/** The `click` links of a diagram as `{ node, target, path, line }`; `path` is `null` for a URL. */
+function clicksOf (doc, diagram) {
+  return diagramLines(doc, diagram).flatMap(({ text, line }) => {
+    const match = CLICK.exec(text)
+    return match === null ? [] : [{ node: match[1], target: match[2], line, path: isUrl(match[2]) ? null : targetPath(doc, match[2]) }]
+  })
+}
+
+/** A flowchart line without its labels and node shapes: `a[A] -->|x| b((B))` becomes `a --> b`. */
+function withoutLabels (text) {
+  let bare = text.replace(/"[^"]*"/g, '').replace(/\|[^|]*\|/g, '').replace(/:::[\w-]+/g, '').replace(LINK_TEXT, ' --> ')
+  for (let previous = null; previous !== bare;) { previous = bare; bare = bare.replace(/\[[^[\]]*\]|\([^()]*\)|\{[^{}]*\}/g, '') }
+  return bare
+}
+
+const nodeIds = (segment) => segment.split('&').map(part => /^[\w-]+/.exec(part.trim())?.[0]).filter(Boolean)
+
+/** The edges of a flowchart as node ID pairs, and the subgraph each node is drawn in. */
+function flowchartOf (doc, diagram) {
+  const edges = []
+  const parents = new Map()
+  const open = []
+  for (const { text } of diagramLines(doc, diagram).slice(1)) {
+    const word = firstWord(text)
+    if (word === 'subgraph') { const id = nodeIds(text.slice(word.length))[0]; if (id !== undefined) { parents.set(id, open.at(-1)); open.push(id) } continue }
+    if (word === 'end') { open.pop(); continue }
+    if (FLOWCHART_STATEMENTS.has(word)) continue
+    const segments = withoutLabels(text).split(LINK).map(nodeIds)
+    for (const id of segments.flat()) if (!parents.has(id)) parents.set(id, open.at(-1))
+    segments.forEach((from, i) => { for (const a of from) for (const b of segments[i + 1] ?? []) edges.push([a, b]) })
+  }
+  return { edges, parents }
+}
+
+/** A node and the subgraphs around it. */
+function enclosing (node, parents) {
+  const chain = []
+  for (let at = node; at !== undefined; at = parents.get(at)) chain.push(at)
+  return chain
+}
+
+function areJoined (flowchart, a, b) {
+  const [upA, upB] = [enclosing(a, flowchart.parents), enclosing(b, flowchart.parents)]
+  return flowchart.edges.some(([x, y]) => (upA.includes(x) && upB.includes(y)) || (upA.includes(y) && upB.includes(x)))
+}
+
+const sectionOf = (doc, level, name) => doc.headings.find(h => h.level === level && h.text === name)
+
+/** The diagrams that map documents (WORKFLOW §5.4): the system diagram, and each index's Overview, with the documents each links. */
+function mapsOf (docs) {
+  const topLevel = docs.filter(d => conforms(d) && (d.front.type === 'architecture-index' || d.index === undefined))
+  const system = docs.filter(d => d.front?.type === 'docs-index').map(doc => ({ doc, name: 'system', heading: sectionOf(doc, 2, 'System'), members: topLevel }))
+  const overviews = docs.filter(d => d.front?.type === 'architecture-index' && conforms(d))
+    .map(doc => ({ doc, name: 'Overview', heading: sectionOf(doc, 3, 'Overview'), members: docs.filter(d => d.index === doc && conforms(d)) }))
+  return [...system, ...overviews].filter(map => map.heading !== undefined).map(map => ({ ...map, diagrams: diagramsIn(map.doc, map.heading) })).filter(map => map.diagrams.length > 0)
+}
+
+function checkMapMembers (map, report) {
+  const linked = new Set(map.diagrams.flatMap(d => clicksOf(map.doc, d)).map(click => click.path))
+  for (const member of map.members.filter(m => !linked.has(m.path))) {
+    report.warning(map.doc.path, map.heading.line + 1, 'map', `${relative(dirname(map.doc.path), member.path)} is not on the ${map.name} diagram: no node links to it (WORKFLOW §5.4)`)
+  }
+}
+
+/** Each scenario with the documents it spans: its own, and those of the statements it names, by path. */
+function scenarioSpans (useCases, statements) {
+  return [...useCases.values()].filter(u => isScenario(u.id)).map(scenario => {
+    const docs = new Set([...(isArchitecture(scenario.doc) ? [scenario.doc] : []), ...scenario.named.map(id => statements.get(id)?.doc).filter(Boolean)])
+    return { id: scenario.id, docs: [...docs].sort((a, b) => a.path.localeCompare(b.path)) }
+  })
+}
+
+const pairsOf = (list) => list.flatMap((a, i) => list.slice(i + 1).map(b => [a, b]))
+
+function checkMapEdges (map, diagram, spans, report) {
+  const clicks = clicksOf(map.doc, diagram)
+  const nodeOf = (doc) => (clicks.find(c => c.path === doc.path) ?? clicks.find(c => c.path === doc.index?.path))?.node
+  const flowchart = flowchartOf(map.doc, diagram)
+  const reported = new Set()
+  for (const { id, docs } of spans) {
+    for (const [a, b] of pairsOf(docs)) {
+      const [nodeA, nodeB] = [nodeOf(a), nodeOf(b)]
+      const key = [nodeA, nodeB].sort().join(' ')
+      if (nodeA === undefined || nodeB === undefined || nodeA === nodeB || reported.has(key) || areJoined(flowchart, nodeA, nodeB)) continue
+      reported.add(key)
+      const name = (doc) => relative(dirname(map.doc.path), doc.path)
+      report.warning(map.doc.path, diagram.start + 1, 'map', `scenario ${id} joins ${name(a)} and ${name(b)}, and the ${map.name} diagram has no edge between ${nodeA} and ${nodeB}`)
+    }
+  }
+}
+
+const isFlowchart = (doc, diagram) => ['flowchart', 'graph'].includes(firstWord(diagramLines(doc, diagram)[0]?.text ?? ''))
+
+/** Every document is on its map, and two documents a scenario joins are joined on it (WORKFLOW §5.4). */
+function checkMaps (docs, useCases, statements, report) {
+  const spans = scenarioSpans(useCases, statements)
+  for (const map of mapsOf(docs)) {
+    checkMapMembers(map, report)
+    for (const diagram of map.diagrams.filter(d => isFlowchart(map.doc, d))) checkMapEdges(map, diagram, spans, report)
+  }
+}
+
+// ─── MAP.md ─────────────────────────────────────────────────────────────────
+
+const MAP_FILE = 'MAP.md'
+const compareIds = (a, b) => a.localeCompare(b, 'en', { numeric: true })
+const byPath = (a, b) => a.path.localeCompare(b.path)
+const mermaidText = (text) => `"${String(text).replace(/"/g, '#quot;')}"`
+const tableCell = (text) => text.replace(/\|/g, '\\|')
+const fenced = (lines) => ['```mermaid', ...lines, '```']
+
+/** The cells of a table row, by the names of its table's header row. */
+function rowCells (doc, line) {
+  let header = line
+  while (header > 0 && doc.lines[header - 1].startsWith('|')) header--
+  const cells = (i) => doc.lines[i].trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim())
+  const values = cells(line)
+  return Object.fromEntries(cells(header).map((name, i) => [name, values[i] ?? '']))
+}
+
+/** The use cases defined by table rows, as `{ id, doc, name, actors }`, by document and ID. */
+function useCaseRows (useCases) {
+  return [...useCases.values()].filter(u => !isScenario(u.id) && u.doc.lines[u.line].startsWith('|')).map(u => {
+    const cells = rowCells(u.doc, u.line)
+    return { id: u.id, doc: u.doc, name: cells['Use case'] || u.id, actors: (cells.Actors ?? '').split(',').map(a => a.trim()).filter(Boolean) }
+  }).sort((a, b) => byPath(a.doc, b.doc) || compareIds(a.id, b.id))
+}
+
+function actorDiagram (actor, rows, link) {
+  const docs = [...new Set(rows.map(r => r.doc))]
+  return fenced([
+    'flowchart LR',
+    `  actor[${mermaidText(actor)}]`,
+    ...docs.flatMap((doc, i) => [`  subgraph doc${i + 1} [${mermaidText(doc.front.title ?? 'Flows')}]`, ...rows.filter(r => r.doc === doc).map(r => `    ${r.id}([${mermaidText(r.name)}])`), '  end']),
+    `  actor --- ${rows.map(r => r.id).join(' & ')}`,
+    ...rows.map(r => `  click ${r.id} "${link(r.doc)}"`)
+  ])
+}
+
+function useCasesByActor (useCases, link) {
+  const rows = useCaseRows(useCases)
+  const actors = [...new Set(rows.flatMap(r => r.actors))].sort((a, b) => a.localeCompare(b))
+  if (actors.length === 0) return ['No use case names an actor.', '']
+  return actors.flatMap(actor => [`### ${actor}`, '', ...actorDiagram(actor, rows.filter(r => r.actors.includes(actor)), link), ''])
+}
+
+function statementTable (statements, useCases, link) {
+  const namedBy = (id) => [...useCases.values()].filter(u => u.named.includes(id)).map(u => u.id).sort(compareIds)
+  const rows = [...statements.values()].filter(s => s.state !== 'removed').sort((a, b) => compareIds(a.id, b.id)).map(s => {
+    const title = tableCell(`${s.id} · ${s.title}${s.state === 'new' ? ' (new)' : ''}`)
+    return `| ${title} | ${s.levels.join(', ')} | ${namedBy(s.id).join(', ') || '—'} | [${link(s.doc)}](${encodeURI(link(s.doc))}) |`
+  })
+  return rows.length === 0 ? ['None.', ''] : ['| Statement | Levels | Named by | Document |', '| :-- | :-- | :-- | :-- |', ...rows, '']
+}
+
+/** Pairs of documents with the scenarios that join them, by path. */
+function joinedDocuments (spans) {
+  const joined = new Map()
+  for (const { id, docs } of spans) {
+    for (const [a, b] of pairsOf(docs)) {
+      const key = `${a.path}\0${b.path}`
+      if (!joined.has(key)) joined.set(key, { a, b, scenarios: [] })
+      joined.get(key).scenarios.push(id)
+    }
+  }
+  return [...joined.values()].sort((x, y) => byPath(x.a, y.a) || byPath(x.b, y.b))
+}
+
+function collaborationDiagram (spans, link) {
+  const joined = joinedDocuments(spans)
+  if (joined.length === 0) return ['No scenario spans two documents.', '']
+  const docs = [...new Set(joined.flatMap(j => [j.a, j.b]))].sort(byPath)
+  const node = (doc) => `doc${docs.indexOf(doc) + 1}`
+  return [...fenced([
+    'flowchart LR',
+    ...docs.map(doc => `  ${node(doc)}[${mermaidText(doc.front.title)}]`),
+    ...joined.map(j => `  ${node(j.a)} ---|${j.scenarios.sort(compareIds).join(', ')}| ${node(j.b)}`),
+    ...docs.map(doc => `  click ${node(doc)} "${link(doc)}"`)
+  ]), '']
+}
+
+/** docs/MAP.md, generated from the analysis of `docsDir` (WORKFLOW §5.7). */
+function renderMap ({ statements, useCases }, docsDir) {
+  const link = (doc) => relative(docsDir, doc.path).split(sep).join('/')
+  return [
+    '---', 'type: map', '---', '', '# Map', '',
+    '<!-- Generated by node docs/tools/map.mjs docs. Do not edit: check-docs reports a stale map (WORKFLOW §5.7). -->', '',
+    '## Use cases by actor', '', ...useCasesByActor(useCases, link),
+    '## Statements', '', ...statementTable(statements, useCases, link),
+    '## Collaboration', '', ...collaborationDiagram(scenarioSpans(useCases, statements), link)
+  ].join('\n')
+}
+
+/** A committed MAP.md is what map.mjs writes (WORKFLOW §5.7). */
+function checkMapFile (docs, docsDir, analysis, report) {
+  const map = docs.find(d => d.path === join(docsDir, MAP_FILE))
+  if (map !== undefined && map.raw.join('\n') !== renderMap(analysis, docsDir)) report.error(map.path, 1, 'map', `${MAP_FILE} is stale: run node docs/tools/map.mjs docs (WORKFLOW §5.7)`)
+}
+
 // ─── IDs ────────────────────────────────────────────────────────────────────
 
 const idPattern = (prefixes) => `(?:${[...prefixes].sort((a, b) => b.length - a.length).join('|')})[${CATEGORIES}]\\d+[a-z]?`
@@ -493,25 +705,32 @@ function registerRange (doc) {
   return register === undefined ? null : sectionLines(doc, register)
 }
 
-function collectDefinitions (doc, prefixes, report, definitions) {
-  if (prefixes.size === 0) return
+const inRange = (range, i) => range !== null && i >= range.start && i < range.end
+
+/** The entries `doc` defines, as `{ id, line }`: a table row or a bold paragraph starting with the ID, outside the register (WORKFLOW §5.3). */
+function definitionsIn (doc, prefixes) {
+  if (prefixes.size === 0) return []
   const pattern = idPattern(prefixes)
   const row = new RegExp(`^\\|\\s*(${pattern})\\s*\\|`)
   const bold = new RegExp(`^(?:- )?\\*\\*(${pattern})[.,:\\s]`)
   const register = registerRange(doc)
-  doc.lines.forEach((line, i) => {
-    if (register !== null && i >= register.start && i < register.end) return
-    const id = (row.exec(line) ?? bold.exec(line))?.[1]
-    if (id === undefined) return
-    if (definitions.has(id)) report.error(doc.path, i + 1, 'id', `${id} is already defined at ${definitions.get(id).where}`)
-    else definitions.set(id, { doc, line: i, where: `${relative(dirname(doc.path), doc.path)}:${i + 1}` })
+  return doc.lines.flatMap((line, i) => {
+    const id = inRange(register, i) ? undefined : (row.exec(line) ?? bold.exec(line))?.[1]
+    return id === undefined ? [] : [{ id, line: i }]
   })
+}
+
+function collectDefinitions (doc, prefixes, report, definitions) {
+  for (const { id, line } of definitionsIn(doc, prefixes)) {
+    if (definitions.has(id)) report.error(doc.path, line + 1, 'id', `${id} is already defined at ${definitions.get(id).where}`)
+    else definitions.set(id, { doc, line, where: `${relative(dirname(doc.path), doc.path)}:${line + 1}` })
+  }
 }
 
 /** Register rows are checked by checkRegister, so the mention scan skips them. */
 function checkMentions (doc, pattern, known, rule, report) {
   const register = registerRange(doc)
-  const lines = doc.references.map((line, i) => (register !== null && i >= register.start && i < register.end ? '' : line))
+  const lines = doc.references.map((line, i) => (inRange(register, i) ? '' : line))
   scanReferences(doc.path, lines, pattern, id => (known(id) ? null : 'is not defined'), rule, report)
 }
 
@@ -559,18 +778,29 @@ function anchorsOf (path, cache) {
   return cache.get(path)
 }
 
+const isUrl = (target) => /^[a-z]+:/i.test(target)
+
+/** The file a relative link of `doc` points to. */
+function targetPath (doc, target) {
+  const file = target.split('#')[0]
+  return file === '' ? doc.path : resolve(dirname(doc.path), decodeURI(file))
+}
+
+function checkTarget (doc, target, line, cache, report) {
+  if (isUrl(target)) return
+  const path = targetPath(doc, target)
+  const anchor = target.split('#')[1]
+  if (!existsSync(path)) report.error(doc.path, line + 1, 'link', `${target} does not exist`)
+  else if (anchor !== undefined && path.endsWith('.md') && !anchorsOf(path, cache).has(anchor)) report.error(doc.path, line + 1, 'link', `${target}: no heading with anchor #${anchor}`)
+}
+
+/** Markdown links, and the `click` links of diagrams, resolve (WORKFLOW §5.4, §9). */
 function checkLinks (doc, cache, report) {
   const link = /\[[^\]]*\]\((?:<([^<>\n]+)>|([^)\s]+))\)/g
   doc.lines.forEach((line, i) => {
-    for (const [, bracketed, bare] of line.replace(/`[^`]*`/g, '').matchAll(link)) {
-      const target = bracketed ?? bare
-      if (/^[a-z]+:/i.test(target)) continue
-      const [file, anchor] = target.split('#')
-      const path = file === '' ? doc.path : resolve(dirname(doc.path), decodeURI(file))
-      if (!existsSync(path)) { report.error(doc.path, i + 1, 'link', `${target} does not exist`); continue }
-      if (anchor !== undefined && path.endsWith('.md') && !anchorsOf(path, cache).has(anchor)) report.error(doc.path, i + 1, 'link', `${target}: no heading with anchor #${anchor}`)
-    }
+    for (const [, bracketed, bare] of line.replace(/`[^`]*`/g, '').matchAll(link)) checkTarget(doc, bracketed ?? bare, i, cache, report)
   })
+  for (const click of doc.diagrams.flatMap(d => clicksOf(doc, d))) checkTarget(doc, click.target, click.line, cache, report)
 }
 
 // ─── Git ────────────────────────────────────────────────────────────────────
@@ -650,10 +880,16 @@ function checkArchitecture (docs, context, report) {
   return statements
 }
 
+/** The documents that define entries: the conforming architecture documents, and docs/README.md for its flows (WORKFLOW §5.4). */
+const definesEntries = (doc) => conforms(doc) || doc.front?.type === 'docs-index'
+
+/** docs/README.md defines only the entries of its own prefix; an architecture document, those of every prefix. */
+const definingPrefixes = (doc, prefixes) => (doc.front.type === 'docs-index' ? new Set([doc.front.prefix].filter(Boolean)) : prefixes)
+
 function checkIds (docs, statements, report) {
-  const prefixes = new Set(docs.filter(conforms).map(prefixOf).filter(p => p !== undefined))
+  const prefixes = new Set(docs.filter(definesEntries).map(prefixOf).filter(p => p !== undefined))
   const definitions = new Map()
-  for (const doc of docs.filter(conforms)) collectDefinitions(doc, prefixes, report, definitions)
+  for (const doc of docs.filter(definesEntries)) collectDefinitions(doc, definingPrefixes(doc, prefixes), report, definitions)
   for (const index of docs.filter(d => d.front?.type === 'architecture-index' && conforms(d))) {
     checkRegister(index, docs.filter(d => d.index === index || d === index), definitions, report)
   }
@@ -730,6 +966,98 @@ function checkUseCases (useCases, statements, report) {
     if (entry.statements.length === 0) report.error(...at, `${entry.id} names no statement`)
     for (const id of entry.named.filter(id => statements.get(id)?.state === 'removed')) report.error(...at, `${entry.id} names ${id}, which is removed`)
   }
+}
+
+// ─── Review ─────────────────────────────────────────────────────────────────
+
+const collapse = (lines) => lines.join(' ').replace(/\s+/g, ' ').trim()
+const isProgressLine = (line) => /^- (Test|State):/.test(line)
+
+/** The item a heading starts: a statement with its heading line, or the prose of a section, keyed by its heading. */
+function headingOwner (heading, seen) {
+  const statement = heading.level === 4 ? STATEMENT_HEADING.exec(heading.text) : null
+  if (statement !== null) return { key: `${statement[2]}-${statement[3]}`, kind: 'statement', line: heading.line }
+  const count = (seen.get(heading.text) ?? 0) + 1
+  seen.set(heading.text, count)
+  return { key: count === 1 ? heading.text : `${heading.text} (${count})`, kind: 'section', line: heading.line }
+}
+
+/** The item each raw line of `doc` belongs to; `null` for front matter, section headings and the register. */
+function lineOwners (doc, definitions) {
+  const headings = new Map(doc.headings.map(h => [h.line, h]))
+  const register = registerRange(doc)
+  const seen = new Map()
+  let section = null
+  let entry = null
+  return doc.raw.map((text, i) => {
+    if (headings.has(i)) { section = headingOwner(headings.get(i), seen); entry = null; return section.kind === 'statement' ? section : null }
+    if (definitions.has(i)) entry = { key: definitions.get(i), kind: 'entry', line: i, row: doc.lines[i].startsWith('|') }
+    const owner = inRange(register, i) ? null : entry ?? section
+    if (entry?.row) entry = null
+    return owner
+  })
+}
+
+const itemText = (item) => collapse(item.lines.filter(line => item.kind !== 'statement' || !isProgressLine(line)))
+const isEmptyItem = (item) => item.text === '' || item.text === 'None.'
+
+/**
+ * The reviewable items of `doc` by key, in document order: each statement without its `Test:` and `State:`
+ * lines, each Design entry, and the prose of each section outside them (WORKFLOW §5.6).
+ */
+function documentItems (doc, prefix) {
+  const items = new Map()
+  lineOwners(doc, definitionLines(doc, prefix)).forEach((owner, i) => {
+    if (owner === null) return
+    if (!items.has(owner.key)) items.set(owner.key, { key: owner.key, kind: owner.kind, line: owner.line, lines: [] })
+    items.get(owner.key).lines.push(doc.raw[i])
+  })
+  return new Map([...items].map(([key, item]) => [key, { ...item, text: itemText(item) }]).filter(([, item]) => !isEmptyItem(item)))
+}
+
+/** The ID defined on each line of `doc` that defines one. */
+const definitionLines = (doc, prefix) => new Map(definitionsIn(doc, new Set(prefix === undefined ? [] : [prefix])).map(d => [d.line, d.id]))
+
+/** The key of the item each raw line of `doc` belongs to, or `null`. */
+const lineItems = (doc) => lineOwners(doc, definitionLines(doc, prefixOf(doc))).map(owner => owner?.key ?? null)
+
+/** The items added, changed or removed from `before` to `after`, as `{ key, kind, change, before, after }`. */
+function itemChanges (before, after) {
+  const kept = [...after.values()].flatMap(item => {
+    const old = before.get(item.key)
+    if (old === undefined) return [{ key: item.key, kind: item.kind, change: 'added', before: null, after: item }]
+    return old.text === item.text ? [] : [{ key: item.key, kind: item.kind, change: 'changed', before: old, after: item }]
+  })
+  const removed = [...before.values()].filter(item => !after.has(item.key)).map(item => ({ key: item.key, kind: item.kind, change: 'removed', before: item, after: null }))
+  return [...kept, ...removed]
+}
+
+/** `doc` as it was at `commit`; `null` when it did not exist there. */
+function documentAt (doc, commit) {
+  try {
+    const text = execFileSync('git', ['show', `${commit}:./${basename(doc.path)}`], { cwd: dirname(doc.path), encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 })
+    return readDocument(doc.path, text)
+  } catch { return null }
+}
+
+/** What changed in `doc` since `commit`, item by item. */
+function changesSince (doc, commit) {
+  const before = commit === null ? null : documentAt(doc, commit)
+  return itemChanges(before === null ? new Map() : documentItems(before, prefixOf(doc)), documentItems(doc, prefixOf(doc)))
+}
+
+/** The document's review as `{ path, reviewed, changed }`: `changed` are the items changed since `reviewed` (WORKFLOW §5.6). */
+function checkReviewed (doc, report) {
+  const reviewed = doc.front.reviewed === undefined ? null : String(doc.front.reviewed)
+  if (reviewed === null) return { path: doc.path, reviewed, changed: [] }
+  const place = commitPlace(reviewed, dirname(doc.path))
+  if (place !== 'ancestor') {
+    report.error(doc.path, 1, 'front-matter', `reviewed ${reviewed} ${place === 'unknown' ? 'is not known to git' : 'is not in the history of HEAD'}`)
+    return { path: doc.path, reviewed, changed: [] }
+  }
+  const changed = changesSince(doc, reviewed).map(c => c.key)
+  if (changed.length > 0) report.warning(doc.path, 1, 'reviewed', `${changed.length} item(s) changed since the review at ${reviewed}: ${changed.join(', ')}`)
+  return { path: doc.path, reviewed, changed }
 }
 
 // ─── References from code ───────────────────────────────────────────────────
@@ -824,21 +1152,22 @@ function declaredCodes (docs) {
 }
 
 /** Checks `docsDir`, whose parent is the repository root; returns the report, statements and codes. */
-function analyze (docsDir) {
+function analyze (docsDirArg) {
+  const docsDir = resolve(docsDirArg)
   const report = createReport()
-  const docs = listMarkdown(docsDir).map(readDocument)
+  const docs = listMarkdown(docsDir).map(path => readDocument(path))
   linkIndexes(docs)
   for (const doc of docs) checkFrontMatter(doc, report)
   checkUniqueDeclarations(docs, report)
   checkWorkflowVersion(docs, report)
-  const root = dirname(resolve(docsDir))
+  const root = dirname(docsDir)
   const levels = declaredLevels(docs, report)
   const statements = checkArchitecture(docs, { root, levels }, report)
   const { prefixes, definitions, useCases } = checkIds(docs, statements, report)
   const withoutScenario = checkScenarioCoverage(statements, useCases, scenarioLevels(docs, levels, report), report)
   for (const index of docs.filter(d => d.front?.type === 'docs-index')) { checkSystemDiagram(index, report); checkGlossary(index, report) }
   const codes = declaredCodes(docs)
-  checkSourceReferences(root, resolve(docsDir), sourcesOf(docs, root, report), { prefixes, definitions, statements, codes: codes.conforming }, report)
+  checkSourceReferences(root, docsDir, sourcesOf(docs, root, report), { prefixes, definitions, statements, codes: codes.conforming }, report)
   const rfcContext = { statements, definitions, auditFrom: auditFrom(docs, report) }
   for (const doc of docs.filter(d => d.front?.type === 'rfc')) checkRfc(doc, rfcContext, report)
   checkRfcIndex(docs, report)
@@ -846,7 +1175,10 @@ function analyze (docsDir) {
   for (const doc of docs.filter(hasCheckedDiagrams)) for (const diagram of doc.diagrams) checkDiagram(doc, diagram, report)
   const cache = new Map()
   for (const doc of docs.filter(d => d.front?.type !== 'workflow')) checkLinks(doc, cache, report)
-  return { report, docs, statements, codes, useCases, withoutScenario, levels: levels ?? [] }
+  checkMaps(docs, useCases, statements, report)
+  checkMapFile(docs, docsDir, { statements, useCases }, report)
+  const reviews = docs.filter(conforms).map(doc => checkReviewed(doc, report))
+  return { report, docs, statements, codes, useCases, withoutScenario, reviews, levels: levels ?? [] }
 }
 
 const check = (docsDir) => analyze(docsDir).report
@@ -858,6 +1190,9 @@ function main () {
   process.exit(errors > 0 ? 1 : 0)
 }
 
-export { analyze, check, createReport, printReport, sectionLines, slug, parseFrontMatter, CHANGE }
+export {
+  analyze, check, createReport, printReport, renderMap, sectionLines, slug, parseFrontMatter, CHANGE, MAP_FILE,
+  clicksOf, diagramsIn, documentAt, documentItems, fencedBlocks, isScenario, itemChanges, lineItems, prefixOf, sectionOf
+}
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main()
