@@ -96,12 +96,41 @@ function checkReportLevels (docsDir, reports, deferred, levels, report) {
   for (const level of deferred.filter(l => !levels.includes(l))) report.error(docsDir, 1, 'result', `deferred level ${level} is not declared in docs/README.md levels`)
 }
 
+const compareIds = (a, b) => a.localeCompare(b, 'en', { numeric: true })
+const statementsNamedBy = (entry, statements) => entry.statements.map(id => statements.get(id)).filter(s => s !== undefined)
+
+/** A use case or scenario's state: `new` when it names no current statement but a new one, otherwise whether every current one is verified. */
+function entryState (entry, statements, verified) {
+  const named = statementsNamedBy(entry, statements)
+  const current = named.filter(s => s.state === 'current')
+  if (current.length === 0) return { state: named.some(s => s.state === 'new') ? 'new' : 'none', current }
+  return { state: current.every(s => verified.has(s.id)) ? 'verified' : 'unverified', current }
+}
+
+/** Use cases or scenarios by state (WORKFLOW §5.4, §11.2); with `levels`, also those uncovered at each level. */
+function summarize (entries, statements, verified, casesById, levels = null) {
+  const summary = { total: 0, verified: 0, unverified: [], new: [] }
+  if (levels !== null) summary.uncovered = Object.fromEntries(levels.map(level => [level, []]))
+  for (const entry of entries.sort((a, b) => compareIds(a.id, b.id))) {
+    const { state, current } = entryState(entry, statements, verified)
+    if (state === 'new') summary.new.push(entry.id)
+    if (state !== 'verified' && state !== 'unverified') continue
+    summary.total++
+    if (state === 'verified') summary.verified++
+    else summary.unverified.push(entry.id)
+    for (const level of levels ?? []) if (!current.some(s => passesAt(casesById.get(s.id) ?? [], level))) summary.uncovered[level].push(entry.id)
+  }
+  return summary
+}
+
+const isScenario = (entry) => /[a-z]$/.test(entry.id)
+
 const isChecked = (statement) => statement.state === 'current' && statement.test?.kind === 'files'
 const isVerified = (statement, cases) => statement.levels.every(level => passesAt(cases, level)) && !cases.some(c => c.outcome === 'failed')
 
 /** Checks the `{ level, path }` reports of a run against the statements; `deferred` lists the levels the run did not run. */
 function checkResults (docsDir, reports, deferred = []) {
-  const { statements, codes, levels } = analyze(docsDir)
+  const { statements, codes, levels, useCases } = analyze(docsDir)
   const report = createReport()
   checkReportLevels(docsDir, reports, deferred, levels, report)
   const cases = reports.flatMap(({ level, path }) => readTestCases(path, level))
@@ -109,7 +138,12 @@ function checkResults (docsDir, reports, deferred = []) {
   const checked = [...statements.values()].filter(isChecked)
   for (const statement of checked) checkStatement(statement, byId.get(statement.id) ?? [], deferred, report)
   const verified = new Set(checked.filter(s => isVerified(s, byId.get(s.id) ?? [])).map(s => s.id))
-  return { report, checked: checked.length, cases, verified, carrying: new Set([...byId.values()].flat()).size }
+  const entries = [...useCases.values()]
+  const coverage = {
+    useCases: summarize(entries.filter(e => !isScenario(e)), statements, verified, byId),
+    scenarios: summarize(entries.filter(isScenario), statements, verified, byId, levels)
+  }
+  return { report, checked: checked.length, cases, verified, ...coverage, carrying: new Set([...byId.values()].flat()).size }
 }
 
 /** `<level>=<path>` as `{ level, path }`; `null` without a level. */
@@ -126,8 +160,9 @@ function main () {
   if (docsArg === undefined || reports.length === 0 || reports.includes(null)) { console.error(usage); process.exit(2) }
   const missing = [docsArg, ...reports.map(r => r.path)].filter(path => !existsSync(path))
   if (missing.length > 0) { console.error(`${missing.join(', ')} does not exist`); process.exit(2) }
-  const { report, checked, cases } = checkResults(resolve(docsArg), reports.map(r => ({ ...r, path: resolve(r.path) })), deferred)
+  const { report, checked, cases, useCases, scenarios } = checkResults(resolve(docsArg), reports.map(r => ({ ...r, path: resolve(r.path) })), deferred)
   console.log(`${checked} statement(s) checked against ${cases.length} test case(s)`)
+  if (useCases.total + scenarios.total > 0) console.log(`${useCases.verified} of ${useCases.total} use case(s) and ${scenarios.verified} of ${scenarios.total} scenario(s) verified`)
   const errors = printReport(report, process.cwd())
   process.exit(errors > 0 ? 1 : 0)
 }

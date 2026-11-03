@@ -1,10 +1,11 @@
 import { test, describe, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { check, slug, parseFrontMatter } from './check-docs.mjs'
-import { COMPONENT, INDEX, RFC, WORKFLOW, edit, project, removeProjects } from './fixtures.mjs'
+import { COMPONENT, DEFAULT_KEYS, INDEX, RFC, USE_CASES, WORKFLOW, docsIndex, edit, project, removeProjects, withScenarioBody, withUseCases } from './fixtures.mjs'
 
 afterEach(removeProjects)
 
@@ -14,7 +15,7 @@ const rules = (root) => errors(root).map(e => `${e.rule}: ${e.message}`)
 const withTest = (line) => ({ 'docs/architecture/store/secrets.md': edit(COMPONENT, '- Test: `src/secrets.test.ts`', line) })
 
 const git = (root, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-const indexWithSources = (sources) => `---\ntype: docs-index\nworkflow: 1.0.0\nlevels: [unit, e2e]\nsources: [${sources}]\n---\n\n# Docs\n\n[store](architecture/store/README.md), [rfcs](rfcs/README.md)\n`
+const indexWithSources = (sources) => docsIndex(`${DEFAULT_KEYS}\nsources: [${sources}]`)
 const REMOVED = '#### ~~SEC-3 · Old~~\n\nGone.\n\n- Test: unverified\n- State: removed (RFC-0001)\n\n#### SEC-2 · Planned cleanup'
 
 /** A project whose docs index sets `sources`, in a git repository that tracks every file. */
@@ -62,13 +63,13 @@ describe('check-docs', () => {
     assert.deepEqual(rules(project(levelLine(''))), ["statement: SEC-1 has no '- Level:' line"])
     assert.deepEqual(rules(project(levelLine('\n- Level: unit, smoke'))), ['statement: SEC-1: level smoke is not declared in docs/README.md levels'])
     assert.deepEqual(rules(project(levelLine('\n- Level: Unit'))), ["statement: SEC-1: 'Unit' is not a level name"])
-    const noLevels = project({ 'docs/README.md': '---\ntype: docs-index\nworkflow: 1.0.0\n---\n\n# Docs\n\n[store](architecture/store/README.md), [rfcs](rfcs/README.md)\n' })
+    const noLevels = project({ 'docs/README.md': docsIndex('audit-from: 1') })
     assert.deepEqual(rules(noLevels), ["front-matter: missing key 'levels'"])
   })
 
   test("'none yet' is only for new statements", () => {
     const root = project({ 'docs/architecture/store/secrets.md': edit(COMPONENT, '- State: new (RFC-0001)\n', '') })
-    assert.deepEqual(rules(root), ["statement: 'none yet' is only for a statement with State new"])
+    assert.deepEqual(rules(root), ["statement: 'none yet' is only for a statement with State new", 'use-case: SEC-2 is verified at e2e, and no scenario names it'])
   })
 
   test('statement codes must be declared, and statements unique', () => {
@@ -163,7 +164,7 @@ describe('check-docs', () => {
   })
 
   test('without audit-from, audits are not checked, and a warning says so', () => {
-    const index = '---\ntype: docs-index\nworkflow: 1.0.0\nlevels: [unit, e2e]\n---\n\n# Docs\n\n[store](architecture/store/README.md), [rfcs](rfcs/README.md)\n'
+    const index = docsIndex('levels: [unit, e2e]\nscenario-levels: [e2e]')
     const root = project({ 'docs/README.md': index })
     const { ancestor } = gitRepository(root)
     writeFileSync(join(root, 'docs/rfcs/0001-cleanup.md'), edit(RFC, 'status: draft\ncommits: []', `status: implemented\ncommits: [${ancestor}]`))
@@ -183,7 +184,7 @@ describe('check-docs', () => {
   test('each RFC directory of a project with several has its own index', () => {
     const rfcsIndex = (row) => `---\ntype: rfc-index\n---\n\n# RFCs\n\n| RFC | Title |\n| :-- | :-- |\n${row}`
     const split = {
-      'docs/README.md': '---\ntype: docs-index\nworkflow: 1.0.0\nlevels: [unit, e2e]\n---\n\n# Docs\n\n[store](architecture/store/README.md), [api](api/rfcs/README.md), [web](web/rfcs/README.md)\n',
+      'docs/README.md': docsIndex(DEFAULT_KEYS, '[store](architecture/store/README.md), [api](api/rfcs/README.md), [web](web/rfcs/README.md)'),
       'docs/rfcs/README.md': null,
       'docs/rfcs/0001-cleanup.md': null,
       'docs/api/rfcs/README.md': rfcsIndex('| [0001](0001-cleanup.md) | Cleanup |\n'),
@@ -241,6 +242,133 @@ describe('check-docs', () => {
   test('source directories exist, and are read with git', () => {
     const root = project({ 'docs/README.md': indexWithSources('src, nowhere') })
     assert.deepEqual(rules(root), ['front-matter: source directory nowhere does not exist', `reference: sources are read with git, and ${root} is not a git repository`])
+  })
+
+  test('diagrams and use cases are optional', () => {
+    assert.deepEqual(rules(project()), [])
+    assert.deepEqual(run(project()).filter(e => e.rule === 'diagram' || e.rule === 'use-case'), [])
+  })
+
+  test('a system diagram, a use case and its scenario with a sequence diagram conform', () => {
+    assert.deepEqual(rules(project(withUseCases())), [])
+  })
+
+  test('a diagram declares a Mermaid diagram type, and a flowchart a direction', () => {
+    const declaring = (declaration) => withUseCases(edit(USE_CASES, 'flowchart LR\n  app[Application]', `${declaration}\n  app[Application]`))
+    assert.deepEqual(rules(project(declaring('flowChart LR'))), ["diagram: 'flowChart' is not a Mermaid diagram type"])
+    assert.deepEqual(rules(project(declaring('graph XY'))), ["diagram: 'XY' is not a flowchart direction"])
+    assert.deepEqual(rules(project(declaring('---\ntitle: Secrets\n---\n%% the use cases\nflowchart TD;'))), [])
+    const empty = withUseCases(edit(USE_CASES, /```mermaid\nflowchart LR[\s\S]*?```/.exec(USE_CASES)[0], '```mermaid\n%% nothing yet\n```'))
+    assert.deepEqual(rules(project(empty)), ['diagram: the mermaid block is empty'])
+  })
+
+  test('the blocks of a sequence diagram open and close', () => {
+    assert.deepEqual(rules(project(withUseCases(withScenarioBody('  A->>S: read (SEC-1)\n  alt found\n    S-->>A: the value\n  opt cached\n    S-->>A: from the cache\n  end')))), ["diagram: 'alt' is not closed with 'end'"])
+    assert.deepEqual(rules(project(withUseCases(withScenarioBody('  A->>S: read (SEC-1)\n  end')))), ["diagram: 'end' closes no block"])
+    assert.deepEqual(rules(project(withUseCases(withScenarioBody('  loop every second\n    A->>S: read (SEC-1)\n  else never\n  end')))), ["diagram: 'else' is outside an 'alt' block"])
+    assert.deepEqual(rules(project(withUseCases(withScenarioBody('  par\n    A->>S: read (SEC-1)\n  and\n    A->>S: read again: the end\n  end')))), [])
+  })
+
+  test('the subgraphs of a flowchart and the braces of a class or entity diagram close', () => {
+    assert.deepEqual(rules(project(withUseCases(edit(USE_CASES, '  end\n  app --- XJ1', '  app --- XJ1')))), ["diagram: 'subgraph' is not closed with 'end'"])
+    assert.deepEqual(rules(project(withUseCases(edit(USE_CASES, '  app --- XJ1', '  app --- XJ1\n  constructor --> app')))), [])
+    const entities = (body) => withUseCases(`${USE_CASES}\n\`\`\`mermaid\nerDiagram\n${body}\n\`\`\`\n\n`)
+    assert.deepEqual(rules(project(entities('  SECRET ||--o{ VERSION : "has {versions}"\n  SECRET {\n    string name\n  }'))), [])
+    assert.deepEqual(rules(project(entities('  SECRET {\n    string name'))), ["diagram: '{' is not closed with '}'"])
+    assert.deepEqual(rules(project(entities('  }'))), ["diagram: '}' closes no block"])
+  })
+
+  test('an unclosed mermaid block is an error', () => {
+    const root = project({ 'docs/rfcs/0001-cleanup.md': `${RFC}\n\`\`\`mermaid\nflowchart LR\n  a --> b\n` })
+    assert.deepEqual(rules(root), ['diagram: the mermaid block is not closed'])
+  })
+
+  test('a mermaid block inside another fence is an example, not a diagram', () => {
+    const root = project({ 'docs/rfcs/0001-cleanup.md': edit(RFC, 'Run the tests.', 'Run the tests.\n\n````markdown\n```mermaid\nnotADiagram XJ9\n```\n````') })
+    assert.deepEqual(rules(root), [])
+  })
+
+  test('a diagram is not normative, so the Specification holds none', () => {
+    const root = project({ 'docs/architecture/store/secrets.md': edit(COMPONENT, 'Old versions are destroyed.\n', 'Old versions are destroyed.\n\n```mermaid\nstateDiagram-v2\n  [*] --> current\n```\n') })
+    assert.deepEqual(rules(root), ['diagram: a diagram is not normative: it belongs in the Design, not in the Specification (WORKFLOW §5.4)'])
+  })
+
+  test('the IDs and statements a diagram names are defined', () => {
+    const root = project(withUseCases(edit(edit(USE_CASES, '    XJ1([Read a secret])', '    XJ1([Read a secret])\n    XJ7([Rotate a secret])'), 'undefined (SEC-1)', 'undefined (SEC-9)')))
+    assert.deepEqual(rules(root).sort(), ['id: XJ7 is not defined', 'statement: SEC-9 is not defined'])
+  })
+
+  test('a use case names its statements, in its row or through its scenarios', () => {
+    const named = (row, scenario) => withUseCases(edit(edit(USE_CASES, '| Application | |', `| Application | ${row} |`), 'undefined (SEC-1)', scenario))
+    assert.deepEqual(rules(project(named('SEC-1, SEC-2', 'undefined (SEC-1)'))), [])
+    assert.deepEqual(rules(project(named('', 'undefined (SEC-1)'))), [])
+    assert.deepEqual(rules(project(named('', 'undefined'))), ['use-case: XJ1 names no statement', 'use-case: XJ1a names no statement'])
+  })
+
+  test('a use case names no removed statement', () => {
+    const root = project(withUseCases(edit(USE_CASES, '| Application | |', '| Application | SEC-3 |'), edit(COMPONENT, '#### SEC-2 · Planned cleanup', REMOVED)))
+    assert.deepEqual(rules(root), ['use-case: XJ1 names SEC-3, which is removed'])
+  })
+
+  test("a scenario's use case is defined, and the register lists use cases", () => {
+    const orphan = withUseCases(edit(edit(USE_CASES, '**XJ1a. The secret is missing.**', '**XJ2a. The secret is missing.**'), '| Application | |', '| Application | SEC-1 |'))
+    assert.deepEqual(rules(project(orphan)).sort(), ['register: XJ2 is defined but not in the register', 'use-case: XJ2a is a scenario of XJ2, which is not defined'])
+    const unregistered = { ...withUseCases(), 'docs/architecture/store/README.md': edit(withUseCases()['docs/architecture/store/README.md'], '| XJ1 | read a secret | current | secrets |\n', '') }
+    assert.deepEqual(rules(project(unregistered)), ['register: XJ1 is defined but not in the register'])
+  })
+
+  test('a scenario names statements in its paragraph and its diagram, not in prose after them', () => {
+    const prose = edit(edit(USE_CASES, '**XJ1a. The secret is missing.**\n', '**XJ1a. The secret is missing.**\n\nUnlike SEC-2, nothing is destroyed.\n'), 'undefined (SEC-1)', 'undefined')
+    assert.deepEqual(rules(project(withUseCases(prose))), ['use-case: XJ1 names no statement', 'use-case: XJ1a names no statement'])
+    assert.deepEqual(rules(project(withUseCases(edit(USE_CASES, '**XJ1a. The secret is missing.**', '**XJ1a. The secret is missing.** SEC-1.')))), [])
+  })
+
+  test('every current statement at the scenario levels is named by a scenario', () => {
+    const e2e = edit(COMPONENT, '- Test: `src/secrets.test.ts`\n- Level: unit', '- Test: `src/secrets.test.ts`\n- Level: unit, e2e')
+    assert.deepEqual(rules(project({ 'docs/architecture/store/secrets.md': e2e })), ['use-case: SEC-1 is verified at e2e, and no scenario names it'])
+    assert.deepEqual(rules(project(withUseCases(USE_CASES, e2e))), [])
+    const rowOnly = withUseCases(edit(edit(USE_CASES, '| Application | |', '| Application | SEC-1 |'), 'undefined (SEC-1)', 'undefined (SEC-2)'), e2e)
+    assert.deepEqual(rules(project(rowOnly)), ['use-case: SEC-1 is verified at e2e, and no scenario names it'])
+  })
+
+  test('without scenario-levels, statements are not checked against scenarios, and a warning says so', () => {
+    const e2e = edit(COMPONENT, '- Test: `src/secrets.test.ts`\n- Level: unit', '- Test: `src/secrets.test.ts`\n- Level: e2e')
+    const entries = run(project({ 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1'), 'docs/architecture/store/secrets.md': e2e }))
+    assert.deepEqual(entries.map(e => `${e.level}: ${e.message}`), ['warning: scenario-levels is not set: statements are not checked against scenarios (WORKFLOW §5.4)'])
+    assert.deepEqual(rules(project({ 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1\nscenario-levels: [smoke]') })), ['front-matter: scenario-levels must be a list of levels from levels'])
+  })
+
+  test('docs/README.md and each architecture index show the system in a diagram', () => {
+    const bare = '---\ntype: docs-index\nworkflow: 1.0.0\nlevels: [unit, e2e]\naudit-from: 1\nscenario-levels: [e2e]\n---\n\n# Docs\n\n[store](architecture/store/README.md), [rfcs](rfcs/README.md)\n'
+    assert.deepEqual(rules(project({ 'docs/README.md': bare })), ['diagram: docs/README.md has no ## System section with the system diagram (WORKFLOW §5.4)'])
+    assert.deepEqual(rules(project({ 'docs/README.md': edit(bare, '# Docs\n', '# Docs\n\n## System\n\nA store.\n\n## Documents\n') })), ['diagram: System has no diagram of the system (WORKFLOW §5.4)'])
+    const index = INDEX.replace(/\n```mermaid\nflowchart LR\n[\s\S]*?```\n/, '')
+    assert.deepEqual(rules(project({ 'docs/architecture/store/README.md': index })), ['diagram: Overview has no diagram of the system (WORKFLOW §5.4)'])
+  })
+
+  test('each glossary term is defined once', () => {
+    const glossary = (rows) => ({ 'docs/README.md': `${docsIndex()}\n## Glossary\n\n| Term | Meaning |\n| :-- | :-- |\n${rows}` })
+    assert.deepEqual(rules(project(glossary('| **Secret** | a named value |\n| **Version** | one value of a secret |\n'))), [])
+    const [duplicate, ...others] = rules(project(glossary('| **Secret** | a named value |\n| **secret** | a value nobody sees |\n')))
+    assert.deepEqual(others, [])
+    assert.match(duplicate, /^glossary: 'secret' is already defined at line \d+$/)
+  })
+
+  test('the worked example of diagrams, use cases and scenarios conforms', () => {
+    const example = readFileSync(fileURLToPath(new URL('../templates/example-architecture.md', import.meta.url)), 'utf-8')
+    const root = project({
+      'docs/architecture/sign-in.md': example,
+      'tests/auth.unit.test.mjs': "test('AUTH-1: issues a token', () => {})\ntest('AUTH-4: locks after five failures', () => {})\n",
+      'tests/auth.e2e.test.mjs': "test('AUTH-1, AUTH-3: signs in and keeps the session', () => {})\ntest('AUTH-2: answers the same', () => {})\n"
+    })
+    assert.deepEqual(rules(root), [])
+  })
+
+  test('the diagrams of the templates hold no <placeholder>, which Mermaid cannot parse', () => {
+    const templates = fileURLToPath(new URL('../templates/', import.meta.url))
+    const placeholders = readdirSync(templates).flatMap(name => [...readFileSync(join(templates, name), 'utf-8').replaceAll('<Project>', 'Project').matchAll(/```mermaid\n([\s\S]*?)```/g)]
+      .flatMap(([, diagram]) => diagram.split('\n').filter(line => !line.trim().startsWith('%%') && /<[A-Za-z][^>]*>/.test(line)).map(line => `${name}: ${line.trim()}`)))
+    assert.deepEqual(placeholders, [])
   })
 
   test('quoted list items may contain commas', () => {

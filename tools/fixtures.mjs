@@ -12,6 +12,20 @@ export function removeProjects () {
 
 export const WORKFLOW = '---\ntype: workflow\nversion: 1.0.0\n---\n\n# Spec Workflow\n\nExamples such as GD1 and SEC-4 are not checked here.\n'
 
+export const SYSTEM_DIAGRAM = `
+\`\`\`mermaid
+flowchart LR
+  app[Application] -->|getSecret| store[Secret store]
+  store -->|gRPC| backend[(Secret backend)]
+\`\`\`
+`
+
+export const DEFAULT_KEYS = 'levels: [unit, e2e]\naudit-from: 1\nscenario-levels: [e2e]'
+
+/** docs/README.md with `keys` in its front matter, its system diagram, and `links`. */
+export const docsIndex = (keys = DEFAULT_KEYS, links = '[store](architecture/store/README.md), [rfcs](rfcs/README.md)') =>
+  `---\ntype: docs-index\nworkflow: 1.0.0\n${keys}\n---\n\n# Docs\n\n## System\n${SYSTEM_DIAGRAM}\n## Documents\n\n${links}\n`
+
 export const COMPONENT = `---
 type: architecture
 title: Secrets
@@ -82,7 +96,7 @@ verified: abc1234
 ### Overview
 
 The store. Documents: [secrets](secrets.md#sec-1--absence-is-only-not_found).
-
+${SYSTEM_DIAGRAM}
 ### Documents
 
 | Document | Codes | Covers |
@@ -166,7 +180,51 @@ Run the tests.
 - c
 `
 
-export const TESTS = "test('SEC-1: reads a missing secret', () => {})\n"
+export const USE_CASES = `### Use cases
+
+\`\`\`mermaid
+flowchart LR
+  app[Application]
+  subgraph store [Secret store]
+    XJ1([Read a secret])
+  end
+  app --- XJ1
+\`\`\`
+
+| # | Use case | Actors | Statements |
+| :-- | :-- | :-- | :-- |
+| XJ1 | Read a secret | Application | |
+
+### Scenarios
+
+**XJ1a. The secret is missing.**
+
+\`\`\`mermaid
+sequenceDiagram
+  participant A as Application
+  participant S as Secret store
+  A->>S: getSecret(name)
+  alt not found
+    S-->>A: undefined (SEC-1)
+  else any other failure
+    S-->>A: the error, unchanged
+  end
+\`\`\`
+
+`
+
+/** `component` with a use case and its scenario, and INDEX registering the use case, as `project` overrides. */
+export function withUseCases (useCases = USE_CASES, component = COMPONENT) {
+  return {
+    'docs/architecture/store/README.md': edit(INDEX, '| XS1 | a spike |', '| XJ1 | read a secret | current | secrets |\n| XS1 | a spike |'),
+    'docs/architecture/store/secrets.md': edit(component, '### Decisions', `${useCases}### Decisions`)
+  }
+}
+
+/** The fixture's sequence diagram with its body replaced by `body`. */
+export const withScenarioBody = (body) => USE_CASES.replace(/sequenceDiagram\n[\s\S]*?\n```/, `sequenceDiagram\n${body}\n\`\`\``)
+
+export const TESTS ="test('SEC-1: reads a missing secret', () => {})\n"
 
 /** Writes the project to a temporary directory, with `overrides` by path; `null` leaves a file out. */
 export function project (overrides = {}) {
@@ -174,7 +232,7 @@ export function project (overrides = {}) {
   roots.push(root)
   const files = {
     'docs/WORKFLOW.md': WORKFLOW,
-    'docs/README.md': '---\ntype: docs-index\nworkflow: 1.0.0\nlevels: [unit, e2e]\naudit-from: 1\n---\n\n# Docs\n\n[store](architecture/store/README.md), [rfcs](rfcs/README.md)\n',
+    'docs/README.md': docsIndex(),
     'docs/architecture/store/README.md': INDEX,
     'docs/architecture/store/secrets.md': COMPONENT,
     'docs/rfcs/README.md': '---\ntype: rfc-index\n---\n\n# RFCs\n\n| RFC | Title |\n| :-- | :-- |\n| [0001](0001-cleanup.md) | Cleanup |\n',

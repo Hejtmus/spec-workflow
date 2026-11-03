@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkResults, readTestCases, parseReport } from './check-results.mjs'
-import { COMPONENT, edit, project, removeProjects } from './fixtures.mjs'
+import { COMPONENT, USE_CASES, edit, project, removeProjects, withUseCases } from './fixtures.mjs'
 
 afterEach(removeProjects)
 
@@ -69,6 +69,33 @@ describe('check-results', () => {
     assert.deepEqual(resultsByLevel(root, { unit: junit(passed('SEC-1: reads')) }, ['e2e']), ['warning: SEC-1: its e2e tests are deferred'])
     assert.deepEqual(resultsByLevel(project(), { unit: junit(passed('SEC-1: reads')), smoke: junit() }), ['error: level smoke is not declared in docs/README.md levels'])
     assert.deepEqual(resultsByLevel(project(), { unit: junit(passed('SEC-1: reads')) }, ['nightly']), ['error: deferred level nightly is not declared in docs/README.md levels'])
+  })
+
+  test('use cases and scenarios are verified when every current statement they name is, and scenarios uncovered at a level none passes', () => {
+    const root = project(withUseCases())
+    const path = join(root, 'unit.xml')
+    writeFileSync(path, junit(passed('SEC-1: reads a missing secret')))
+    const { report, useCases, scenarios } = checkResults(join(root, 'docs'), [{ level: 'unit', path }])
+    assert.deepEqual(report.entries, [])
+    assert.deepEqual(useCases, { total: 1, verified: 1, unverified: [], new: [] })
+    assert.deepEqual(scenarios, { total: 1, verified: 1, unverified: [], new: [], uncovered: { unit: [], e2e: ['XJ1a'] } })
+  })
+
+  test('a use case naming an unverified statement is listed as unverified, without a warning', () => {
+    const unverified = `${COMPONENT}\n#### SEC-3 · Reads are cached\n\nA read is cached for a minute.\n\n- Test: unverified\n- Level: unit\n`
+    const root = project(withUseCases(edit(USE_CASES, '| Application | |', '| Application | SEC-3 |'), unverified))
+    const path = join(root, 'unit.xml')
+    writeFileSync(path, junit(passed('SEC-1: reads')))
+    const { report, useCases } = checkResults(join(root, 'docs'), [{ level: 'unit', path }])
+    assert.deepEqual([report.entries, useCases.unverified], [[], ['XJ1']])
+  })
+
+  test('a use case or scenario that names only new statements is new, and is not counted', () => {
+    const root = project(withUseCases(edit(USE_CASES, 'undefined (SEC-1)', 'undefined (SEC-2)')))
+    const path = join(root, 'unit.xml')
+    writeFileSync(path, junit(passed('SEC-1: reads')))
+    const { useCases, scenarios } = checkResults(join(root, 'docs'), [{ level: 'unit', path }])
+    assert.deepEqual([useCases, scenarios], [{ total: 0, verified: 0, unverified: [], new: ['XJ1'] }, { total: 0, verified: 0, unverified: [], new: ['XJ1a'], uncovered: { unit: [], e2e: [] } }])
   })
 
   test('a report argument names its level', () => {

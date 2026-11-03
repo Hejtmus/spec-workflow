@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 const SKIPPED_DIRS = new Set(['templates', 'tools'])
-const CATEGORIES = 'UDFSQ'
+const CATEGORIES = 'UDFSQJ'
 const RFC_SECTIONS = ['Summary', 'Files', 'Specification', 'Non-goals', 'Tests', 'Steps', 'Verification', 'Critique']
 const PARTS = ['Design', 'Specification']
 const DESIGN_SECTIONS = {
@@ -23,7 +23,7 @@ const DESIGN_SECTIONS = {
 const CRITIQUE_PARAGRAPHS = ['**Pros**', '**Cons & trade-offs**', '**Blindspots & missed edge cases**']
 const KEYS = {
   workflow: { required: ['version'], optional: [] },
-  'docs-index': { required: ['workflow', 'levels'], optional: ['sources', 'audit-from'] },
+  'docs-index': { required: ['workflow', 'levels'], optional: ['sources', 'audit-from', 'scenario-levels'] },
   architecture: { required: ['title', 'codes', 'verified'], optional: ['prefix', 'conforms'] },
   'architecture-index': { required: ['title', 'prefix', 'codes', 'verified'], optional: ['conforms'] },
   'rfc-index': { required: [], optional: [] },
@@ -39,6 +39,21 @@ const TEST_PARTIAL = / \(unverified: .+\)$/
 const CHANGE_KINDS = ['breaking', 'added', 'compatible', 'editorial']
 const CHANGE = /^([A-Z]+-\d+) (\S+)$/
 const LEVEL_NAME = /^[a-z][a-z0-9-]*$/
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/
+const DIAGRAM_TYPES = new Set([
+  'flowchart', 'graph', 'sequenceDiagram', 'classDiagram', 'stateDiagram', 'stateDiagram-v2', 'erDiagram',
+  'C4Context', 'C4Container', 'C4Component', 'C4Dynamic', 'C4Deployment', 'journey', 'gantt', 'pie', 'mindmap',
+  'timeline', 'gitGraph', 'quadrantChart', 'requirementDiagram', 'sankey-beta', 'xychart-beta', 'block-beta',
+  'packet-beta', 'architecture-beta', 'kanban', 'radar-beta'
+])
+const FLOWCHART_DIRECTIONS = new Set(['TB', 'TD', 'BT', 'LR', 'RL'])
+const SUBGRAPHS = { open: ['subgraph'], middle: {} }
+const KEYWORD_BLOCKS = {
+  flowchart: SUBGRAPHS,
+  graph: SUBGRAPHS,
+  sequenceDiagram: { open: ['alt', 'opt', 'loop', 'par', 'critical', 'break', 'rect', 'box'], middle: { else: 'alt', and: 'par', option: 'critical' } }
+}
+const BRACED_TYPES = new Set(['classDiagram', 'erDiagram', 'stateDiagram', 'stateDiagram-v2'])
 
 // ─── Reporting ──────────────────────────────────────────────────────────────
 
@@ -103,15 +118,31 @@ function parseFrontMatter (lines) {
   return { data, bodyStart: end + 1 }
 }
 
-/** Lines with fenced code blocks blanked, so nothing inside them counts as structure. */
-function withoutFences (lines) {
+/** Fenced code blocks as `{ language, start, end }`: the lines of the opening and the closing fence, or the end of an unclosed one. */
+function fencedBlocks (lines) {
+  const blocks = []
   let open = null
-  return lines.map(line => {
-    const fence = /^\s*(`{3,}|~{3,})(.*)$/.exec(line)
-    if (open === null && fence !== null) { open = fence[1]; return '' }
-    if (open !== null && fence !== null && closes(open, fence)) { open = null; return '' }
-    return open === null ? line : ''
+  lines.forEach((line, i) => {
+    const fence = FENCE.exec(line)
+    if (open === null && fence !== null) open = { marker: fence[1], language: fence[2].trim().split(/\s+/)[0], start: i }
+    else if (open !== null && fence !== null && closes(open.marker, fence)) { blocks.push({ language: open.language, start: open.start, end: i }); open = null }
   })
+  if (open !== null) blocks.push({ language: open.language, start: open.start, end: lines.length })
+  return blocks
+}
+
+const insideBlock = (blocks, i) => blocks.some(b => i >= b.start && i <= b.end)
+
+/** Lines with fenced code blocks blanked, so nothing inside them counts as structure. */
+function withoutFences (lines, blocks = fencedBlocks(lines)) {
+  return lines.map((line, i) => (insideBlock(blocks, i) ? '' : line))
+}
+
+/** The lines checked for references: fenced blocks blanked, except the content of diagrams (WORKFLOW §5.4). */
+function withDiagrams (lines, raw, diagrams) {
+  const restored = [...lines]
+  for (const d of diagrams) for (let i = d.start + 1; i < d.end; i++) restored[i] = raw[i]
+  return restored
 }
 
 /** CommonMark: a fence closes with the same character, at least as long, and nothing after it. */
@@ -127,8 +158,11 @@ function parseHeadings (lines) {
 function readDocument (path) {
   const raw = readFileSync(path, 'utf-8').split('\n')
   const front = parseFrontMatter(raw)
-  const lines = withoutFences(raw).map((line, i) => (front !== null && i < front.bodyStart ? '' : line))
-  return { path, raw, lines, front: front?.data ?? null, headings: parseHeadings(lines) }
+  const bodyStart = front?.bodyStart ?? 0
+  const blocks = fencedBlocks(raw)
+  const lines = withoutFences(raw, blocks).map((line, i) => (i < bodyStart ? '' : line))
+  const diagrams = blocks.filter(b => b.language === 'mermaid' && b.start >= bodyStart)
+  return { path, raw, lines, references: withDiagrams(lines, raw, diagrams), diagrams, front: front?.data ?? null, headings: parseHeadings(lines) }
 }
 
 // ─── Front matter ───────────────────────────────────────────────────────────
@@ -200,6 +234,16 @@ function auditFrom (docs, report) {
   if (from === undefined) { report.warning(index.path, 1, 'front-matter', 'audit-from is not set: the audits of implemented RFCs are not checked (WORKFLOW §8.2)'); return null }
   if (!Number.isInteger(from) || from < 1) { report.error(index.path, 1, 'front-matter', 'audit-from must be an RFC number'); return null }
   return from
+}
+
+/** The `scenario-levels` of docs/README.md (WORKFLOW §5.4); `null` when statements are not checked against scenarios. */
+function scenarioLevels (docs, levels, report) {
+  const index = docs.find(d => d.front?.type === 'docs-index')
+  if (index === undefined) return null
+  const declared = index.front['scenario-levels']
+  if (declared === undefined) { report.warning(index.path, 1, 'front-matter', 'scenario-levels is not set: statements are not checked against scenarios (WORKFLOW §5.4)'); return null }
+  if (!Array.isArray(declared) || declared.some(l => !(levels ?? []).includes(String(l)))) { report.error(index.path, 1, 'front-matter', 'scenario-levels must be a list of levels from levels'); return null }
+  return declared.map(String)
 }
 
 function checkWorkflowVersion (docs, report) {
@@ -344,6 +388,95 @@ function checkSpecification (doc, specification, context, report) {
   return statements.map(h => checkStatement(doc, h, context, report)).filter(s => s !== undefined)
 }
 
+// ─── Diagrams ───────────────────────────────────────────────────────────────
+
+const isMermaidComment = (line) => line.startsWith('%%')
+
+/** The diagram's lines after its `---` configuration, with line numbers, without blanks and comments. */
+function diagramLines (doc, diagram) {
+  const lines = doc.raw.slice(diagram.start + 1, diagram.end).map((text, i) => ({ text: text.trim(), line: diagram.start + 1 + i }))
+  const configEnd = lines[0]?.text === '---' ? lines.findIndex((l, i) => i > 0 && l.text === '---') : -1
+  return lines.slice(configEnd + 1).filter(l => l.text !== '' && !isMermaidComment(l.text))
+}
+
+const firstWord = (text) => text.split(/[\s;]+/)[0]
+
+/** The diagram type and, for a flowchart, its direction (WORKFLOW §5.4); `null` when the declaration is invalid. */
+function checkDeclaration (doc, declaration, report) {
+  const [type, direction] = declaration.text.replace(/;$/, '').split(/\s+/)
+  if (!DIAGRAM_TYPES.has(type)) { report.error(doc.path, declaration.line + 1, 'diagram', `'${type}' is not a Mermaid diagram type`); return null }
+  if ((type === 'flowchart' || type === 'graph') && direction !== undefined && !FLOWCHART_DIRECTIONS.has(direction)) report.error(doc.path, declaration.line + 1, 'diagram', `'${direction}' is not a flowchart direction`)
+  return type
+}
+
+/** Blocks opened by a keyword and closed by `end`, such as `alt … else … end` and `subgraph … end`. */
+function checkKeywordBlocks (doc, lines, blocks, report) {
+  const open = []
+  for (const { text, line } of lines) {
+    const word = firstWord(text)
+    if (blocks.open.includes(word)) open.push({ word, line })
+    else if (word === 'end' && open.pop() === undefined) report.error(doc.path, line + 1, 'diagram', "'end' closes no block")
+    else if (Object.hasOwn(blocks.middle, word) && open.at(-1)?.word !== blocks.middle[word]) report.error(doc.path, line + 1, 'diagram', `'${word}' is outside an '${blocks.middle[word]}' block`)
+  }
+  for (const block of open) report.error(doc.path, block.line + 1, 'diagram', `'${block.word}' is not closed with 'end'`)
+}
+
+/** Blocks opened by a line ending in `{` and closed by a line `}`, as in class, entity and state diagrams. */
+function checkBracedBlocks (doc, lines, report) {
+  const open = []
+  for (const { text, line } of lines) {
+    const unquoted = text.replace(/"[^"]*"/g, '""')
+    if (unquoted.endsWith('{')) open.push(line)
+    else if (unquoted === '}' && open.pop() === undefined) report.error(doc.path, line + 1, 'diagram', "'}' closes no block")
+  }
+  for (const line of open) report.error(doc.path, line + 1, 'diagram', "'{' is not closed with '}'")
+}
+
+/** A Mermaid diagram declares a known type, and its blocks open and close. Not a full parse (WORKFLOW §5.4). */
+function checkDiagram (doc, diagram, report) {
+  if (diagram.end === doc.raw.length) return report.error(doc.path, diagram.start + 1, 'diagram', 'the mermaid block is not closed')
+  const [declaration, ...body] = diagramLines(doc, diagram)
+  if (declaration === undefined) return report.error(doc.path, diagram.start + 1, 'diagram', 'the mermaid block is empty')
+  const type = checkDeclaration(doc, declaration, report)
+  if (KEYWORD_BLOCKS[type] !== undefined) checkKeywordBlocks(doc, body, KEYWORD_BLOCKS[type], report)
+  if (BRACED_TYPES.has(type)) checkBracedBlocks(doc, body, report)
+}
+
+const diagramsIn = (doc, heading) => {
+  const { start, end } = sectionLines(doc, heading)
+  return doc.diagrams.filter(d => d.start >= start && d.start < end)
+}
+
+/** docs/README.md shows the system under `## System`, and each architecture index in its `Overview` (WORKFLOW §5.4). */
+function checkSystemDiagram (doc, report) {
+  const [level, name] = doc.front.type === 'docs-index' ? [2, 'System'] : [3, 'Overview']
+  const section = doc.headings.find(h => h.level === level && h.text === name)
+  if (section === undefined && doc.front.type === 'docs-index') return report.error(doc.path, 1, 'diagram', 'docs/README.md has no ## System section with the system diagram (WORKFLOW §5.4)')
+  if (section !== undefined && diagramsIn(doc, section).length === 0) report.error(doc.path, section.line + 1, 'diagram', `${name} has no diagram of the system (WORKFLOW §5.4)`)
+}
+
+/** Each term of the `## Glossary` of docs/README.md is defined once (WORKFLOW §5.5). */
+function checkGlossary (doc, report) {
+  const glossary = doc.headings.find(h => h.level === 2 && h.text === 'Glossary')
+  if (glossary === undefined) return
+  const { start, lines } = sectionLines(doc, glossary)
+  const seen = new Map()
+  lines.forEach((line, i) => {
+    const term = /^\|\s*\*\*(.+?)\*\*\s*\|/.exec(line)?.[1].toLowerCase()
+    if (term === undefined) return
+    if (seen.has(term)) report.error(doc.path, start + i + 1, 'glossary', `'${term}' is already defined at line ${seen.get(term)}`)
+    else seen.set(term, start + i + 1)
+  })
+}
+
+/** A diagram is never normative, so the Specification holds none (WORKFLOW §5.4). */
+function checkDiagramPlacement (doc, specification, report) {
+  const end = sectionLines(doc, specification).end
+  for (const diagram of doc.diagrams.filter(d => d.start > specification.line && d.start < end)) {
+    report.error(doc.path, diagram.start + 1, 'diagram', 'a diagram is not normative: it belongs in the Design, not in the Specification (WORKFLOW §5.4)')
+  }
+}
+
 // ─── IDs ────────────────────────────────────────────────────────────────────
 
 const idPattern = (prefixes) => `(?:${[...prefixes].sort((a, b) => b.length - a.length).join('|')})[${CATEGORIES}]\\d+[a-z]?`
@@ -365,14 +498,14 @@ function collectDefinitions (doc, prefixes, report, definitions) {
     const id = (row.exec(line) ?? bold.exec(line))?.[1]
     if (id === undefined) return
     if (definitions.has(id)) report.error(doc.path, i + 1, 'id', `${id} is already defined at ${definitions.get(id).where}`)
-    else definitions.set(id, { doc, where: `${relative(dirname(doc.path), doc.path)}:${i + 1}` })
+    else definitions.set(id, { doc, line: i, where: `${relative(dirname(doc.path), doc.path)}:${i + 1}` })
   })
 }
 
 /** Register rows are checked by checkRegister, so the mention scan skips them. */
 function checkMentions (doc, pattern, known, rule, report) {
   const register = registerRange(doc)
-  const lines = doc.lines.map((line, i) => (register !== null && i >= register.start && i < register.end ? '' : line))
+  const lines = doc.references.map((line, i) => (register !== null && i >= register.start && i < register.end ? '' : line))
   scanReferences(doc.path, lines, pattern, id => (known(id) ? null : 'is not defined'), rule, report)
 }
 
@@ -391,7 +524,7 @@ function checkRegister (index, members, definitions, report) {
   const range = registerRange(index)
   if (range === null) return
   const listed = new Map()
-  const row = /^\|\s*([A-Z]+[UDFSQ]\d+)\s*\|/
+  const row = new RegExp(`^\\|\\s*([A-Z]+[${CATEGORIES}]\\d+)\\s*\\|`)
   range.lines.forEach((line, i) => { const id = row.exec(line)?.[1]; if (id !== undefined) listed.set(id, range.start + i) })
   const inDirectory = new Set([...definitions].filter(([, d]) => members.includes(d.doc)).map(([id]) => baseId(id)))
   for (const id of inDirectory) if (!listed.has(id)) report.error(index.path, range.start, 'register', `${id} is defined but not in the register`)
@@ -492,6 +625,7 @@ function linkIndexes (docs) {
 const prefixOf = (doc) => doc.front?.prefix ?? doc.index?.front?.prefix
 const isArchitecture = (doc) => doc.front?.type === 'architecture' || doc.front?.type === 'architecture-index'
 const conforms = (doc) => isArchitecture(doc) && doc.front.conforms !== false
+const hasCheckedDiagrams = (doc) => doc.front !== null && doc.front.type !== 'workflow' && !(isArchitecture(doc) && !conforms(doc))
 
 /** Statements of the conforming documents, by ID: `{ id, doc, line, state, test }`. */
 function checkArchitecture (docs, context, report) {
@@ -499,6 +633,8 @@ function checkArchitecture (docs, context, report) {
   for (const doc of docs.filter(conforms)) {
     const parts = checkStructure(doc, report)
     if (parts.Specification === undefined) continue
+    checkDiagramPlacement(doc, parts.Specification, report)
+    if (doc.front.type === 'architecture-index') checkSystemDiagram(doc, report)
     for (const s of checkSpecification(doc, parts.Specification, context, report)) {
       if (statements.has(s.id)) report.error(doc.path, s.line + 1, 'statement', `${s.id} is already defined in ${relative(dirname(doc.path), statements.get(s.id).doc.path)}`)
       else statements.set(s.id, s)
@@ -521,10 +657,74 @@ function checkIds (docs, statements, report) {
     if (prefixes.size > 0) checkMentions(doc, idPattern(prefixes), id => isDefined(definitions, id), 'id', report)
     if (codes.length > 0) checkMentions(doc, `(?:${codes.join('|')})-\\d+`, id => statements.has(id), 'statement', report)
   }
-  return { prefixes, definitions }
+  const useCases = collectUseCases(definitions, codes)
+  checkUseCases(useCases, statements, report)
+  return { prefixes, definitions, useCases }
 }
 
 const isDefined = (definitions, id) => definitions.has(id) || definitions.has(baseId(id))
+
+// ─── Use cases ──────────────────────────────────────────────────────────────
+
+const isUseCase = (id) => /J\d+[a-z]?$/.test(id)
+const isScenario = (id) => /[a-z]$/.test(id)
+
+/** The lines that name an entry's statements: its table row, or its paragraph and its diagrams up to the next entry or heading. */
+function entryLines (doc, line, starts) {
+  if (doc.lines[line].startsWith('|')) return [doc.lines[line]]
+  const end = Math.min(doc.headings.find(h => h.line > line)?.line ?? doc.lines.length, ...starts.filter(s => s > line))
+  const blank = doc.lines.findIndex((l, i) => i > line && l.trim() === '')
+  const paragraph = doc.lines.slice(line, blank < 0 ? end : Math.min(blank, end))
+  const diagrams = doc.diagrams.filter(d => d.start > line && d.start < end).flatMap(d => doc.raw.slice(d.start + 1, d.end))
+  return [...paragraph, ...diagrams]
+}
+
+function namedStatements (lines, codes) {
+  if (codes.length === 0) return []
+  const regex = new RegExp(`(?<![A-Za-z0-9-])((?:${codes.join('|')})-\\d+)(?![A-Za-z0-9])`, 'g')
+  return [...new Set(lines.flatMap(line => [...line.matchAll(regex)].map(m => m[1])))]
+}
+
+/**
+ * Use cases and scenarios as `{ id, doc, line, named, statements }`, by ID: `named` are the statements of the
+ * entry itself, and `statements` those of a use case together with its scenarios (WORKFLOW §5.4).
+ */
+function collectUseCases (definitions, codes) {
+  const starts = (doc) => [...definitions.values()].filter(d => d.doc === doc).map(d => d.line)
+  const entry = (id, d) => {
+    const named = namedStatements(entryLines(d.doc, d.line, starts(d.doc)), codes)
+    return [id, { id, doc: d.doc, line: d.line, named, statements: named }]
+  }
+  const useCases = new Map([...definitions].filter(([id]) => isUseCase(id)).map(([id, d]) => entry(id, d)))
+  for (const scenario of [...useCases.values()].filter(u => isScenario(u.id))) {
+    const useCase = useCases.get(baseId(scenario.id))
+    if (useCase !== undefined) useCase.statements = [...new Set([...useCase.statements, ...scenario.statements])]
+  }
+  return useCases
+}
+
+/** The current statements verified at one of `levels` that no scenario names (WORKFLOW §5.4). */
+function statementsWithoutScenario (statements, useCases, levels) {
+  if (levels === null) return []
+  const named = new Set([...useCases.values()].filter(u => isScenario(u.id)).flatMap(u => u.named))
+  return [...statements.values()].filter(s => s.state === 'current' && s.levels.some(l => levels.includes(l)) && !named.has(s.id))
+}
+
+function checkScenarioCoverage (statements, useCases, levels, report) {
+  const missing = statementsWithoutScenario(statements, useCases, levels)
+  for (const s of missing) report.error(s.doc.path, s.line + 1, 'use-case', `${s.id} is verified at ${s.levels.filter(l => levels.includes(l)).join(', ')}, and no scenario names it`)
+  return missing.map(s => s.id)
+}
+
+/** Each use case and scenario names a statement and no removed one, and a scenario's use case is defined. */
+function checkUseCases (useCases, statements, report) {
+  for (const entry of useCases.values()) {
+    const at = [entry.doc.path, entry.line + 1, 'use-case']
+    if (isScenario(entry.id) && !useCases.has(baseId(entry.id))) report.error(...at, `${entry.id} is a scenario of ${baseId(entry.id)}, which is not defined`)
+    if (entry.statements.length === 0) report.error(...at, `${entry.id} names no statement`)
+    for (const id of entry.named.filter(id => statements.get(id)?.state === 'removed')) report.error(...at, `${entry.id} names ${id}, which is removed`)
+  }
+}
 
 // ─── References from code ───────────────────────────────────────────────────
 
@@ -628,16 +828,19 @@ function analyze (docsDir) {
   const root = dirname(resolve(docsDir))
   const levels = declaredLevels(docs, report)
   const statements = checkArchitecture(docs, { root, levels }, report)
-  const { prefixes, definitions } = checkIds(docs, statements, report)
+  const { prefixes, definitions, useCases } = checkIds(docs, statements, report)
+  const withoutScenario = checkScenarioCoverage(statements, useCases, scenarioLevels(docs, levels, report), report)
+  for (const index of docs.filter(d => d.front?.type === 'docs-index')) { checkSystemDiagram(index, report); checkGlossary(index, report) }
   const codes = declaredCodes(docs)
   checkSourceReferences(root, resolve(docsDir), sourcesOf(docs, root, report), { prefixes, definitions, statements, codes: codes.conforming }, report)
   const rfcContext = { statements, definitions, auditFrom: auditFrom(docs, report) }
   for (const doc of docs.filter(d => d.front?.type === 'rfc')) checkRfc(doc, rfcContext, report)
   checkRfcIndex(docs, report)
   checkRfcNumbers(docs, report)
+  for (const doc of docs.filter(hasCheckedDiagrams)) for (const diagram of doc.diagrams) checkDiagram(doc, diagram, report)
   const cache = new Map()
   for (const doc of docs.filter(d => d.front?.type !== 'workflow')) checkLinks(doc, cache, report)
-  return { report, docs, statements, codes, levels: levels ?? [] }
+  return { report, docs, statements, codes, useCases, withoutScenario, levels: levels ?? [] }
 }
 
 const check = (docsDir) => analyze(docsDir).report

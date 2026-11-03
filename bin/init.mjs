@@ -78,6 +78,7 @@ function nextSteps (update, previous) {
     'Allow only merge commits or fast-forwards into the main branch: no squash or rebase merges (WORKFLOW §8.3).',
     'List the source directories in docs/README.md, for example `sources: [src]`, so references from code are checked (WORKFLOW §6.4).',
     'Declare the test levels in docs/README.md (`levels: [unit, integration, e2e]`), and give every statement a `- Level:` line (WORKFLOW §6.2).',
+    'Replace the placeholder system diagram under ## System in docs/README.md, and set scenario-levels to the levels that run the system as users meet it (WORKFLOW §5.4).',
     'Give existing documents front matter; mark old ones `conforms: false` or `sections: legacy`.',
     'Point the project\'s agent instructions (CLAUDE.md, AGENTS.md) at docs/WORKFLOW.md: see AGENTS.md in the Spec Workflow repository.'
   ]
