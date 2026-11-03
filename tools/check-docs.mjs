@@ -29,6 +29,7 @@ const KEYS = {
   'rfc-index': { required: [], optional: [] },
   rfc: { required: ['number', 'title', 'status', 'commit-subject'], optional: ['commits', 'depends', 'architecture', 'sections', 'changes', 'audit'] }
 }
+const COMMIT_KEYS = new Set(['commits', 'verified'])
 const RFC_STATUSES = ['draft', 'auditing', 'implemented', 'withdrawn']
 const WITH_COMMITS = ['auditing', 'implemented']
 const STATEMENT_HEADING = /^(~~)?([A-Z]+)-(\d+) · (.+?)(~~)?$/
@@ -94,15 +95,19 @@ function splitList (inner) {
   return items
 }
 
-function parseValue (raw) {
+const unquoted = (value) => value.replace(/^(['"])(.*)\1$/, '$2')
+
+/** A front matter value; `asText` keeps scalars as text, for keys that hold commits. */
+function parseValue (raw, asText = false) {
   const value = raw.trim()
   if (value.startsWith('[') && value.endsWith(']')) {
     const inner = value.slice(1, -1).trim()
-    return inner === '' ? [] : splitList(inner).map(item => parseValue(item))
+    return inner === '' ? [] : splitList(inner).map(item => parseValue(item, asText))
   }
+  if (asText) return unquoted(value)
   if (value === 'true' || value === 'false') return value === 'true'
   if (/^-?\d+$/.test(value)) return Number(value)
-  return value.replace(/^(['"])(.*)\1$/, '$2')
+  return unquoted(value)
 }
 
 /** `---` front matter of `key: value` lines; `null` when absent. */
@@ -113,7 +118,8 @@ function parseFrontMatter (lines) {
   const data = {}
   for (const line of lines.slice(1, end)) {
     const at = line.indexOf(':')
-    if (at > 0) data[line.slice(0, at).trim()] = parseValue(line.slice(at + 1))
+    const key = line.slice(0, at).trim()
+    if (at > 0) data[key] = parseValue(line.slice(at + 1), COMMIT_KEYS.has(key))
   }
   return { data, bodyStart: end + 1 }
 }

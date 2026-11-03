@@ -374,4 +374,9 @@ describe('check-docs', () => {
   test('quoted list items may contain commas', () => {
     assert.deepEqual(parseFrontMatter(['---', 'architecture: ["a, b", c]', '---']).data.architecture, ['a, b', 'c'])
   })
+
+  test('commits keep their text, even when they are all digits', () => {
+    const { data } = parseFrontMatter(['---', 'number: 0012', 'depends: [3]', 'commits: [0123456, 1168253]', 'verified: 12345678901234567', '---'])
+    assert.deepEqual(data, { number: 12, depends: [3], commits: ['0123456', '1168253'], verified: '12345678901234567' })
+  })
 })
