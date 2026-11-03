@@ -15,6 +15,11 @@ review changes to the Specification. Agents implement them
 through **RFCs**, precise change plans written so that even a less capable agent follows them
 exactly. A **checker** keeps every document in the same shape, whichever agent wrote it.
 
+Mermaid diagrams are the way into the documents: the system, the use cases of each actor, and a
+sequence diagram for each scenario, the paths the end-to-end tests follow. They are never normative.
+Each scenario names the statements of its steps, so the verification record shows which use cases and
+scenarios the tests verify, and every statement a user can observe appears in some scenario.
+
 The goal is strong: the Specifications alone should be enough to rebuild the system without its code.
 
 ## What is in here
@@ -23,8 +28,8 @@ The goal is strong: the Specifications alone should be enough to rebuild the sys
 | :-- | :-- |
 | [`WORKFLOW.md`](WORKFLOW.md) | the workflow: principles, roles, document formats, lifecycle, the checker's rules |
 | [`AGENTS.md`](AGENTS.md) | the block to put in your agents' instructions |
-| [`templates/`](templates/) | skeletons for the docs index, an architecture document, a directory index, the RFC list and an RFC |
-| [`tools/check-docs.mjs`](tools/check-docs.mjs) | the documentation checker, plain Node.js ≥ 20, no dependencies, with its tests |
+| [`templates/`](templates/) | skeletons for the docs index, an architecture document, a directory index, the RFC list and an RFC, and a worked example of diagrams, use cases and scenarios |
+| [`tools/check-docs.mjs`](tools/check-docs.mjs) | the documentation checker, plain Node.js ≥ 20, no dependencies, with its tests; it also checks Mermaid diagrams and use cases |
 | [`tools/check-results.mjs`](tools/check-results.mjs) | the test results checker: reads JUnit XML and ties each statement to passing tests |
 | [`tools/check-release.mjs`](tools/check-release.mjs) | the release checker: packages to release, and whether each version is high enough for its statement changes |
 | [`tools/record.mjs`](tools/record.mjs) | runs the checkers and writes `verification.json`, the record a release is gated on |
@@ -52,7 +57,9 @@ list. Nothing existing is overwritten. Then:
 4. Release on every push to the main branch: every package version without a release tag, only
    when `verification.json` passed, and attach the record to the release (`WORKFLOW.md` §11).
 5. Add the block from [`AGENTS.md`](AGENTS.md) to your agents' instructions.
-6. Write your first architecture document from `docs/templates/architecture.md`.
+6. Draw the system diagram under `## System` in `docs/README.md`, then write your first architecture
+   document from `docs/templates/architecture.md`; `docs/templates/example-architecture.md` shows one
+   with its use cases and scenarios.
 
 An existing project can adopt it gradually. Documents that are not restructured yet get
 `conforms: false`, and old RFCs get `sections: legacy`. The checker then reports them as warnings, not

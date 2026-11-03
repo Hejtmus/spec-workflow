@@ -1,6 +1,6 @@
 ---
 type: workflow
-version: 3.3.0
+version: 4.0.0
 ---
 
 # Spec Workflow
@@ -60,9 +60,9 @@ to leave open.
 
 ```
 docs/
-  README.md                  index: documents, ID prefixes, coverage, workflow version
+  README.md                  index: the system diagram, documents, ID prefixes, coverage, glossary, workflow version
   WORKFLOW.md                verbatim copy of this file
-  templates/                 skeletons for every document type
+  templates/                 skeletons for every document type, and a worked example
   tools/check-docs.mjs       the documentation checker
   tools/check-results.mjs    the test results checker
   tools/check-release.mjs    the release checker
@@ -94,7 +94,7 @@ Every document starts with front matter: `---` lines around `key: value` pairs. 
 
 | `type` | Keys |
 | :-- | :-- |
-| `docs-index` | `workflow`: the version of this file that the project follows; `levels`: the test levels of the project, such as `[unit, integration, e2e]` (§6.2); `sources`: the directories, from the repository root, whose files are checked for references (§6.4); `audit-from`: the number of the first RFC whose `audit` is required (§8.2) |
+| `docs-index` | `workflow`: the version of this file that the project follows; `levels`: the test levels of the project, such as `[unit, integration, e2e]` (§6.2); `sources`: the directories, from the repository root, whose files are checked for references (§6.4); `audit-from`: the number of the first RFC whose `audit` is required (§8.2); `scenario-levels`: the levels whose statements scenarios name (§5.4) |
 | `architecture` | `title`; `prefix`: the ID prefix, unique in the project; `codes`: statement codes, unique in the project; `verified`: the commit at which the *current* text was last checked against the code; `conforms`: `false` only for a document written before the project adopted the workflow |
 | `architecture-index` | the same keys as `architecture`. The directory's documents share its `prefix` and its register. |
 | `rfc-index` | none: the list of the RFCs in its directory, `rfcs/README.md` |
@@ -118,7 +118,8 @@ between them:
 | `architecture` | `Role`, `Decisions`, `Findings`, `History`, `Verification` |
 | `architecture-index` | `Overview`, `Documents`, `Decisions`, `History`, `Register` |
 
-A required section with nothing to say contains `None.`
+A required section with nothing to say contains `None.` A component that actors use directly MAY add
+`Use cases` and `Scenarios` after `Role` (§5.4).
 
 **Specification** has `###` groups of `####` statements (§6). An index document without shared
 statements contains `None.`
@@ -147,6 +148,96 @@ external documentation (named), or not yet verified.
 - **Findings** (`F`) are rows of the Findings table: `| GF1 | finding | state |`. A fixed finding keeps its row, marked *History.*
 - **Verifications** (`S`) start with `**GS1, …**`, as a paragraph or a list item, or are rows of a table: `| GS1a | … |`. A falsification audit (§6.3) is recorded as one.
 - **Open questions** (`Q`) are rows of an `Open questions` table: `| GQ1 | question | recommendation |`.
+- **Use cases** (`J`, for journeys) are rows of a `Use cases` table: `| GJ1 | use case | actors | statements |`. A **scenario** of a use case is a sub-item, a paragraph that starts with `**GJ1a. Title.**`, followed by its sequence diagram (§5.4).
+
+### 5.4 Diagrams
+
+Diagrams are the way into the documents. A reader starts at the system, goes down to a component,
+then to one of its scenarios, and only then reads the statements that scenario names. Diagrams are
+Mermaid, in `mermaid` fenced blocks, in `docs/README.md`, in the Design part of architecture
+documents, and in RFCs. They are diffed and edited like the text around them.
+[`templates/example-architecture.md`](templates/example-architecture.md) shows every kind in one
+conforming document.
+
+**A diagram is never normative.** It shows what the Specification states and the Design decides, and
+adds no requirement. The Specification holds no diagram. When a diagram and a statement disagree, the
+statement holds and the diagram is corrected. When a diagram and the code disagree, it is drift
+(principle 6).
+
+| Kind | Mermaid | Where | Drawn |
+| :-- | :-- | :-- | :-- |
+| System | `flowchart`, a `subgraph` per boundary (C4-style) | `## System` of `docs/README.md`; the `Overview` of each architecture index | always |
+| Component | `flowchart`; `classDiagram`, `erDiagram` or `stateDiagram-v2` where relations, a data model or states matter | the component's `Role` | when its parts or dependencies are worth seeing |
+| Use case | `flowchart` | `### Use cases` | when actors use the component directly |
+| Sequence | `sequenceDiagram` | `### Scenarios`, after the scenario's paragraph | for each scenario, unless it is one request and its response |
+
+A diagram stays at the level of its document. The system diagram shows the components and the
+external systems, and, in a repository of several projects, one `subgraph` per project. A
+component's diagram shows its parts and what it depends on, not its functions.
+
+**Use cases.** A use case is a goal an actor reaches through the system, named from the actor's view
+as a verb and an object: *Sign in*, *Recover password*. An actor is a role or an external system,
+never a component of the system. A component has use cases when users or external systems cross its
+boundary. A library used only inside the system has none. Use cases that span the components of a
+directory belong in its index. Each is a row of the `Use cases` table (§5.3), which MAY add
+columns, such as the configurations that offer a use case when not all of them do. In the use-case
+diagram, actors stand outside a `subgraph`, the system boundary, and each use case is a stadium node
+whose node ID is its ID: `AJ1([Sign in])`. `---` joins an actor to a use case, and `-. includes .->`
+and `-. extends .->` relate use cases.
+
+**Scenarios.** A scenario is one way a use case runs, as the actor tells the ways apart: it succeeds,
+the password is wrong. It is a sub-item of its use case (`AJ1a`), a paragraph followed by its
+sequence diagram. Its participants are the actor, the components of the system diagram, and the
+external systems. `alt`, `opt`, `loop` and `par` show the variations within it. An outcome the actor
+tells apart is a scenario of its own. A step that a statement makes observable names the statement,
+`A-->>W: 401 invalid_credentials (AUTH-2)`. A sequence diagram is not a test specification: the
+statements it names are. Scenarios plan the end-to-end tests, and a step whose result an actor sees,
+but which no statement covers, is a gap in the Specification, filled before its test is written.
+
+**Traceability.** The chain actor → use case → scenario → statements → tests is a chain of IDs, each
+stated once:
+- A use case names statements in its row. A scenario names them in its paragraph and in its
+  diagrams, up to the next entry or heading. Prose elsewhere links nothing. A use case also has the
+  statements of its scenarios, so a use case with scenarios leaves its own `Statements` empty.
+- A test carries the IDs of the statements it checks (§6.2), never the ID of a use case. A test MAY
+  reference its scenario in a comment (`// AJ1a`), like any code (§6.4). The reference proves
+  nothing.
+- `docs/README.md` names in `scenario-levels` the levels that run the system as its users meet it,
+  usually `[e2e]`. Every current statement verified at one of them is named by a scenario, so that
+  everything a user can observe is in a picture.
+
+A use case or scenario is **verified** when every current statement it names is verified, and
+**new** when it names no current statement but a new one. A scenario is **covered** at a level when
+one of its current statements passes a test of that level. The verification record lists each
+(§11.2). None of this measures how well a test checks a statement: the falsification audit does
+(§6.3).
+
+**Changes.** An RFC that changes the system's structure or a scenario shows the target diagram in
+its Specification, with what changes marked. In a flowchart, the changed nodes take a class:
+
+```
+classDef new stroke:#1a7f37,stroke-width:3px
+classDef changed stroke:#9a6700,stroke-width:3px
+classDef removed stroke:#cf222e,stroke-dasharray:5 5
+class AJ3 new
+```
+
+In a sequence diagram, the changed steps stand in a `rect`: `rect rgba(26,127,55,0.15)` for new,
+`rect rgba(154,103,0,0.15)` for changed, and `rect rgba(207,34,46,0.15)` for removed.
+
+**Checks.** The documentation checker reads a `mermaid` block for the structure Mermaid needs, not
+its full grammar: a known diagram type, a flowchart direction, `subgraph`, `alt`, `opt`, `loop`,
+`par`, `critical`, `break`, `rect` and `box` closed by `end`, `else`, `and` and `option` inside their
+blocks, and the braces of class, entity and state diagrams. Every ID and statement a diagram names
+resolves (§7). To see a diagram, render it: GitHub renders it in place, and a project MAY render every
+diagram in CI with the Mermaid CLI.
+
+### 5.5 Terms
+
+`docs/README.md` SHOULD keep a `## Glossary` table, `| **Term** | meaning |`, of the words its
+statements give a precise meaning. A term is defined once. A statement uses a term only in its
+defined meaning, and a new meaning is a new term, not a new sense of an old one. Two statements that
+say the same with different words are a finding.
 
 ## 6. Specification statements and their tests
 
@@ -269,10 +360,10 @@ through an RFC.
 
 ## 7. IDs
 
-- Each architecture document or directory has a `prefix` of capital letters. IDs are the prefix, a category letter (`U`, `D`, `F`, `S`, `Q`) and a number, for example `GD4`. A lowercase letter MAY follow for sub-items, as in `GS1a`.
+- Each architecture document or directory has a `prefix` of capital letters. IDs are the prefix, a category letter (`U`, `D`, `F`, `S`, `Q`, `J`) and a number, for example `GD4`. A lowercase letter MAY follow for sub-items, as in `GS1a`.
 - An ID is defined exactly once. Its number is never reused, and it keeps its number when its text moves between files.
 - A directory's index keeps a `### Register` table, `| ID | summary | state | document |`, listing every ID defined in the directory, without sub-items.
-- Every mention of a prefixed ID, or of a statement such as `SEC-4`, anywhere in `docs/`, resolves to a definition.
+- Every mention of a prefixed ID, or of a statement such as `SEC-4`, anywhere in `docs/`, diagrams included, resolves to a definition.
 
 ## 8. RFCs
 
@@ -297,7 +388,9 @@ Its `##` sections, in order: `Summary`, `Files`, `Specification`, `Non-goals`, `
 `Verification`, `Critique`.
 
 - **Specification** gives the exact new text of each statement the RFC adds, changes or removes.
-  The `changes` key classifies each change and removal (§11.3).
+  The `changes` key classifies each change and removal (§11.3). An RFC that changes what an actor
+  can do, or how a use case runs, also gives its new use case and scenario entries, with their
+  diagrams (§5.4).
 - **Tests** gives each test by file, level and exact title, the title carrying the statement IDs it checks.
   It gives the test's assertion as *given / when / then*, in terms of behavior. The author reviews
   these descriptions instead of the test code.
@@ -341,10 +434,12 @@ checks out the full history.
 1. front matter: types, required keys, enums, unique prefixes and codes, the workflow version against `docs/WORKFLOW.md`, `audit-from` an RFC number, and, as a warning, `audit-from` not set;
 2. structure: the `#` title, the `##` parts and required `###` sections in order;
 3. statements: heading format, a code the document declares, no duplicates, the form of the `Test:` line, a `Level:` line naming declared levels, each named test file existing and containing the ID, valid `State:` values, `none yet` only for **New** statements;
-4. IDs: defined once, every mention defined, registers complete and not stale;
+4. IDs: defined once, every mention defined, diagrams included, registers complete and not stale; each use case and scenario names a statement and no removed one, and a scenario's use case is defined (§5.4);
 5. RFCs: file name against `number`, required sections and critique paragraphs unless `sections: legacy`, each item of `changes` naming a defined statement and a kind, `commits` present and in the history of `HEAD` when `auditing` or `implemented`, each item of `audit` a defined Verification entry, `audit` present when `implemented` and numbered from `audit-from` on, every RFC listed in the `rfcs/README.md` of its directory, and, as a warning, an RFC number used twice;
 6. links: every relative link resolves to a file, and every `#anchor` to a heading;
-7. references from code: when `sources` is set, every ID and statement named in a tracked source file is defined, and no named statement is removed (§6.4).
+7. references from code: when `sources` is set, every ID and statement named in a tracked source file is defined, and no named statement is removed (§6.4);
+8. diagrams: each `mermaid` block declares a Mermaid diagram type and closes its blocks, and none stands in a Specification; `docs/README.md` has a `## System` diagram and each architecture index one in its `Overview`; every current statement at a level of `scenario-levels` is named by a scenario, and, as a warning, `scenario-levels` not set (§5.4);
+9. terms: each term of the glossary is defined once (§5.5).
 
 A document with `conforms: false` is checked only for front matter and links, and is reported as a
 warning until it is restructured.
@@ -378,6 +473,7 @@ JUnit XML, writes the verification record (§11.2), and exits non-zero unless ev
 - **From 2.x to 3.0:** declare the project's `levels` in `docs/README.md`, give every statement that is not removed a `- Level:` line, and label each JUnit report with its level. Release impact is checked from the first release whose baseline follows 3.0.0 (§11.5).
 - **From 3.0 to 3.1:** no document changes. Agents ask the author instead of writing questions into documents (§2), and commit only with the author's approval (§8.3).
 - **From 3.1 to 3.2:** no document changes. A repository with several projects MAY split its documents per project (§3); moving a frozen RFC rewrites only its links and paths (§8.2).
+- **From 3.x to 4.0:** draw the system diagram under `## System` in `docs/README.md`, and one in the `Overview` of each architecture index. Move any `mermaid` block out of a Specification into the Design. Use cases (`J`) are a new category of IDs, so a token such as `GJ1` with a declared prefix is now an ID: rename a mention that means something else. Draw the scenarios of the components that users meet, then set `scenario-levels` in `docs/README.md`; until it is set, the checker warns (§5.4). Optionally, start a glossary (§5.5).
 - **From 3.2 to 3.3:** an RFC whose code is committed is `auditing` until its falsification audit finds nothing open; the audit's findings are fixed by amending the same RFC, and the RFC is then `implemented` with `audit` (§8.2). Set `audit-from` in `docs/README.md` to the number of the first RFC not yet implemented. An RFC implemented before it keeps its text. Until `audit-from` is set, the checker warns.
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
@@ -410,7 +506,9 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
   "commit": "<full commit hash>",
   "created": "2026-09-28T17:30:00.000Z",
   "checks": { "spec_check": "passed", "build": "passed", "tests": "passed", "test_traceability": "passed", "release_impact": "passed" },
-  "statements": { "total": 41, "verified": 37, "unverified": ["DEP-3", "SEC-7"], "new": ["STO-9"] },
+  "statements": { "total": 41, "verified": 37, "unverified": ["DEP-3", "SEC-7"], "new": ["STO-9"], "without_scenario": [] },
+  "use_cases": { "total": 2, "verified": 1, "unverified": ["AJ2"], "new": ["AJ3"] },
+  "scenarios": { "total": 3, "verified": 2, "unverified": ["AJ2a"], "new": ["AJ3a"], "uncovered": { "unit": ["AJ2a"], "e2e": ["AJ2a"] } },
   "tests": {
     "total": 124, "passed": 124, "failed": 0, "skipped": 0, "carrying_ids": 98,
     "levels": { "unit": { "total": 101, "passed": 101, "failed": 0, "skipped": 0 }, "e2e": { "total": 23, "passed": 23, "failed": 0, "skipped": 0 } }
@@ -425,6 +523,11 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
 - `statements.total` counts the current statements of conforming documents. `verified` counts those
   with a passing test carrying their ID and no failing one. `unverified` lists the rest. `new` lists
   the statements not yet implemented.
+- `without_scenario` lists the current statements at a level of `scenario-levels` that no scenario
+  names (§5.4).
+- `use_cases` and `scenarios` count the current use cases and scenarios of conforming documents
+  (§5.4). `unverified` lists those not verified, `new` those not implemented, and `uncovered` the
+  scenarios with no passing test of a level, for each declared level.
 - `carrying_ids` counts the tests whose title carries at least one statement ID. `levels` counts the
   tests of each level.
 - `deferred` lists the levels the run deferred. `releasable` is true when every check passed and no
