@@ -1,6 +1,6 @@
 ---
 type: workflow
-version: 4.0.0
+version: 4.1.0
 ---
 
 # Spec Workflow
@@ -61,12 +61,15 @@ to leave open.
 ```
 docs/
   README.md                  index: the system diagram, documents, ID prefixes, coverage, glossary, workflow version
+  MAP.md                     generated views of the use cases, statements and scenarios (§5.7), optional
   WORKFLOW.md                verbatim copy of this file
   templates/                 skeletons for every document type, and a worked example
   tools/check-docs.mjs       the documentation checker
   tools/check-results.mjs    the test results checker
   tools/check-release.mjs    the release checker
   tools/record.mjs           writes the verification record
+  tools/review.mjs           writes the review page, and records the author's review (§5.6)
+  tools/map.mjs              writes MAP.md (§5.7)
   architecture/
     <subject>.md             a subject small enough for one file
     <subject>/README.md      or a directory: an index document …
@@ -94,10 +97,11 @@ Every document starts with front matter: `---` lines around `key: value` pairs. 
 
 | `type` | Keys |
 | :-- | :-- |
-| `docs-index` | `workflow`: the version of this file that the project follows; `levels`: the test levels of the project, such as `[unit, integration, e2e]` (§6.2); `sources`: the directories, from the repository root, whose files are checked for references (§6.4); `audit-from`: the number of the first RFC whose `audit` is required (§8.2); `scenario-levels`: the levels whose statements scenarios name (§5.4) |
-| `architecture` | `title`; `prefix`: the ID prefix, unique in the project; `codes`: statement codes, unique in the project; `verified`: the commit at which the *current* text was last checked against the code; `conforms`: `false` only for a document written before the project adopted the workflow |
+| `docs-index` | `workflow`: the version of this file that the project follows; `levels`: the test levels of the project, such as `[unit, integration, e2e]` (§6.2); `sources`: the directories, from the repository root, whose files are checked for references (§6.4); `audit-from`: the number of the first RFC whose `audit` is required (§8.2); `scenario-levels`: the levels whose statements scenarios name (§5.4); `prefix`: the ID prefix of the flows across documents under `## Flows` (§5.4) |
+| `architecture` | `title`; `prefix`: the ID prefix, unique in the project; `codes`: statement codes, unique in the project; `verified`: the commit at which the *current* text was last checked against the code; `conforms`: `false` only for a document written before the project adopted the workflow; `reviewed`: the commit at which the author last reviewed the document (§5.6) |
 | `architecture-index` | the same keys as `architecture`. The directory's documents share its `prefix` and its register. |
 | `rfc-index` | none: the list of the RFCs in its directory, `rfcs/README.md` |
+| `map` | none: `MAP.md`, written by `map.mjs` (§5.7) |
 | `rfc` | `number`; `title`; `status`: `draft`, `auditing`, `implemented` or `withdrawn` (§8.2); `commits`: the implementing commits, required when `auditing` or `implemented`; `audit`: the Verification entries that record its falsification audits, required when `implemented` (§8.2); `depends`: RFC numbers; `architecture`: the documents it changes; `commit-subject`: the commit message subject; `sections`: `legacy` only for an RFC written before the project adopted the workflow; `changes`: the kind of each statement change it makes, `[SEC-4 breaking, SEC-2 editorial]` (§11.3) |
 
 A document in a directory (`architecture/<subject>/<component>.md`) takes `prefix` from its index
@@ -173,13 +177,29 @@ statement holds and the diagram is corrected. When a diagram and the code disagr
 
 A diagram stays at the level of its document. The system diagram shows the components and the
 external systems, and, in a repository of several projects, one `subgraph` per project. A
-component's diagram shows its parts and what it depends on, not its functions.
+component's diagram shows its parts and what it depends on, not its functions. A diagram of more
+than about 15 nodes is split by its boundaries into diagrams that link each other.
+
+**Map links.** The system diagram and the `Overview` diagrams are the map of the documents. A node
+that stands for a documented component links its document with `click`, the path relative to the
+diagram's document:
+
+```
+click auth "architecture/sign-in.md"
+```
+
+The system diagram links every architecture document outside a directory, and every index. An
+`Overview` links every document of its directory. Two documents that a scenario joins, by naming
+statements of both, are joined by an edge on the diagram that maps them, directly or through a
+`subgraph` around either node. A component drawn but not documented has no link.
 
 **Use cases.** A use case is a goal an actor reaches through the system, named from the actor's view
 as a verb and an object: *Sign in*, *Recover password*. An actor is a role or an external system,
 never a component of the system. A component has use cases when users or external systems cross its
 boundary. A library used only inside the system has none. Use cases that span the components of a
-directory belong in its index. Each is a row of the `Use cases` table (§5.3), which MAY add
+directory belong in its index. Use cases whose components share no index are **flows**: they
+belong under `## Flows` in `docs/README.md`, with their scenarios, and take the `prefix` that
+`docs/README.md` declares. Each is a row of the `Use cases` table (§5.3), which MAY add
 columns, such as the configurations that offer a use case when not all of them do. In the use-case
 diagram, actors stand outside a `subgraph`, the system boundary, and each use case is a stadium node
 whose node ID is its ID: `AJ1([Sign in])`. `---` joins an actor to a use case, and `-. includes .->`
@@ -229,8 +249,9 @@ In a sequence diagram, the changed steps stand in a `rect`: `rect rgba(26,127,55
 its full grammar: a known diagram type, a flowchart direction, `subgraph`, `alt`, `opt`, `loop`,
 `par`, `critical`, `break`, `rect` and `box` closed by `end`, `else`, `and` and `option` inside their
 blocks, and the braces of class, entity and state diagrams. Every ID and statement a diagram names
-resolves (§7). To see a diagram, render it: GitHub renders it in place, and a project MAY render every
-diagram in CI with the Mermaid CLI.
+resolves (§7), and every `click` target exists. A document missing from its map, and two documents
+a scenario joins with no edge between them on the map, are warnings. To see a diagram, render it:
+GitHub renders it in place, and a project MAY render every diagram in CI with the Mermaid CLI.
 
 ### 5.5 Terms
 
@@ -238,6 +259,39 @@ diagram in CI with the Mermaid CLI.
 statements give a precise meaning. A term is defined once. A statement uses a term only in its
 defined meaning, and a new meaning is a new term, not a new sense of an old one. Two statements that
 say the same with different words are a finding.
+
+### 5.6 Review
+
+The author reviews a document's Specification and Design, and records the review in its front
+matter: `reviewed: 9b8d33b`, a commit in the history of `HEAD`. `reviewed` is the author's, as
+`verified` is the code's: an agent never sets it. The author sets it to `HEAD` with
+`node docs/tools/review.mjs docs --approve <document> …`, which refuses a document with changes that
+are not committed.
+
+A review covers the document's **items**: each statement, without its `Test:` and `State:` lines,
+which record the code's progress; each Design entry, with its paragraphs and diagrams up to the next
+entry or heading; and the rest of each section, its prose and diagrams, named by its heading. The
+front matter and the register are not items. An item **changed since the review** differs from the
+item at `reviewed`, whitespace aside, or was added or removed since. The checker warns about each
+document with changed items, and names them. The verification record counts the documents reviewed
+and lists the others (§11.2). A document that was never reviewed is unreviewed. Neither blocks a
+release.
+
+`node docs/tools/review.mjs docs [--since <commit>] [--out review.md]` writes the review page: for
+each document with changed items, in the order of the system diagram, the items as word diffs
+(`<del>` and `<ins>`), its diagrams of changed items and of scenarios that name a changed
+statement with the changes marked as in an RFC (§5.4), and the RFCs that name its changed statements.
+The system diagram heads the page, with the changed documents marked. A document without
+`reviewed` is compared with `--since`, or else with the last tag, or else shown whole. The page is
+Markdown, for a pull request, a CI job summary or an editor; it is not kept in `docs/`.
+
+### 5.7 The map
+
+`node docs/tools/map.mjs docs` writes `docs/MAP.md`, views derived from the documents: the use cases
+of each actor across the system, each statement with the use cases and scenarios that name it, and
+the documents that the scenarios join. A project MAY commit it. When `docs/MAP.md` exists, the
+checker reports it as an error unless it is what `map.mjs` would write, so it is regenerated with
+every change it shows.
 
 ## 6. Specification statements and their tests
 
@@ -431,15 +485,17 @@ checks out the full history.
 
 `check-docs.mjs` checks, and exits non-zero on any error:
 
-1. front matter: types, required keys, enums, unique prefixes and codes, the workflow version against `docs/WORKFLOW.md`, `audit-from` an RFC number, and, as a warning, `audit-from` not set;
+1. front matter: types, required keys, enums, unique prefixes and codes, the workflow version against `docs/WORKFLOW.md`, `audit-from` an RFC number, `reviewed` in the history of `HEAD`, and, as a warning, `audit-from` not set;
 2. structure: the `#` title, the `##` parts and required `###` sections in order;
 3. statements: heading format, a code the document declares, no duplicates, the form of the `Test:` line, a `Level:` line naming declared levels, each named test file existing and containing the ID, valid `State:` values, `none yet` only for **New** statements;
 4. IDs: defined once, every mention defined, diagrams included, registers complete and not stale; each use case and scenario names a statement and no removed one, and a scenario's use case is defined (§5.4);
 5. RFCs: file name against `number`, required sections and critique paragraphs unless `sections: legacy`, each item of `changes` naming a defined statement and a kind, `commits` present and in the history of `HEAD` when `auditing` or `implemented`, each item of `audit` a defined Verification entry, `audit` present when `implemented` and numbered from `audit-from` on, every RFC listed in the `rfcs/README.md` of its directory, and, as a warning, an RFC number used twice;
-6. links: every relative link resolves to a file, and every `#anchor` to a heading;
+6. links: every relative link and `click` target resolves to a file, and every `#anchor` to a heading;
 7. references from code: when `sources` is set, every ID and statement named in a tracked source file is defined, and no named statement is removed (§6.4);
 8. diagrams: each `mermaid` block declares a Mermaid diagram type and closes its blocks, and none stands in a Specification; `docs/README.md` has a `## System` diagram and each architecture index one in its `Overview`; every current statement at a level of `scenario-levels` is named by a scenario, and, as a warning, `scenario-levels` not set (§5.4);
-9. terms: each term of the glossary is defined once (§5.5).
+9. terms: each term of the glossary is defined once (§5.5);
+10. review: as a warning, the items of a document changed since its `reviewed` commit (§5.6);
+11. map: as warnings, a document missing from its map, and two documents joined by a scenario with no edge between them on the map; `docs/MAP.md`, when it exists, what `map.mjs` writes (§5.4, §5.7).
 
 A document with `conforms: false` is checked only for front matter and links, and is reported as a
 warning until it is restructured.
@@ -459,6 +515,8 @@ the packages to release (§11.4) and checks, for each, that its new version is h
 statement changes since its baseline (§11.3). With `--plan`, it writes those packages as JSON: name,
 manifest, version, baseline, required kind, and the RFCs for the release notes.
 
+`review.mjs` and `map.mjs` write the review page (§5.6) and `docs/MAP.md` (§5.7); they check nothing.
+
 `record.mjs` runs as `node docs/tools/record.mjs docs --junit <level>=<report.xml> … [--defer <level>]
 --build passed|failed [--out verification.json]`. It runs the other three checkers itself, reads the test counts from the
 JUnit XML, writes the verification record (§11.2), and exits non-zero unless every check passed.
@@ -473,8 +531,9 @@ JUnit XML, writes the verification record (§11.2), and exits non-zero unless ev
 - **From 2.x to 3.0:** declare the project's `levels` in `docs/README.md`, give every statement that is not removed a `- Level:` line, and label each JUnit report with its level. Release impact is checked from the first release whose baseline follows 3.0.0 (§11.5).
 - **From 3.0 to 3.1:** no document changes. Agents ask the author instead of writing questions into documents (§2), and commit only with the author's approval (§8.3).
 - **From 3.1 to 3.2:** no document changes. A repository with several projects MAY split its documents per project (§3); moving a frozen RFC rewrites only its links and paths (§8.2).
-- **From 3.x to 4.0:** draw the system diagram under `## System` in `docs/README.md`, and one in the `Overview` of each architecture index. Move any `mermaid` block out of a Specification into the Design. Use cases (`J`) are a new category of IDs, so a token such as `GJ1` with a declared prefix is now an ID: rename a mention that means something else. Draw the scenarios of the components that users meet, then set `scenario-levels` in `docs/README.md`; until it is set, the checker warns (§5.4). Optionally, start a glossary (§5.5).
 - **From 3.2 to 3.3:** an RFC whose code is committed is `auditing` until its falsification audit finds nothing open; the audit's findings are fixed by amending the same RFC, and the RFC is then `implemented` with `audit` (§8.2). Set `audit-from` in `docs/README.md` to the number of the first RFC not yet implemented. An RFC implemented before it keeps its text. Until `audit-from` is set, the checker warns.
+- **From 3.x to 4.0:** draw the system diagram under `## System` in `docs/README.md`, and one in the `Overview` of each architecture index. Move any `mermaid` block out of a Specification into the Design. Use cases (`J`) are a new category of IDs, so a token such as `GJ1` with a declared prefix is now an ID: rename a mention that means something else. Draw the scenarios of the components that users meet, then set `scenario-levels` in `docs/README.md`; until it is set, the checker warns (§5.4). Optionally, start a glossary (§5.5).
+- **From 4.0 to 4.1:** no document changes. The checker warns until each document is on its map: add a `click` line for each documented node of the system diagram and of the `Overview` diagrams, and an edge for each pair of documents a scenario joins (§5.4). Optionally, review the documents and approve them (§5.6), commit `docs/MAP.md` (§5.7), and move flows across documents under `## Flows` (§5.4).
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
 ## 11. Integration and release
@@ -507,6 +566,7 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
   "created": "2026-09-28T17:30:00.000Z",
   "checks": { "spec_check": "passed", "build": "passed", "tests": "passed", "test_traceability": "passed", "release_impact": "passed" },
   "statements": { "total": 41, "verified": 37, "unverified": ["DEP-3", "SEC-7"], "new": ["STO-9"], "without_scenario": [] },
+  "documents": { "total": 6, "reviewed": 5, "unreviewed": ["architecture/sign-in.md"] },
   "use_cases": { "total": 2, "verified": 1, "unverified": ["AJ2"], "new": ["AJ3"] },
   "scenarios": { "total": 3, "verified": 2, "unverified": ["AJ2a"], "new": ["AJ3a"], "uncovered": { "unit": ["AJ2a"], "e2e": ["AJ2a"] } },
   "tests": {
@@ -525,6 +585,8 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
   the statements not yet implemented.
 - `without_scenario` lists the current statements at a level of `scenario-levels` that no scenario
   names (§5.4).
+- `documents` counts the conforming architecture documents, and `reviewed` those reviewed with no
+  item changed since (§5.6). `unreviewed` lists the others, by path from `docs/`.
 - `use_cases` and `scenarios` count the current use cases and scenarios of conforming documents
   (§5.4). `unverified` lists those not verified, `new` those not implemented, and `uncovered` the
   scenarios with no passing test of a level, for each declared level.

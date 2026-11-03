@@ -18,6 +18,7 @@ What the subject is, the components, and how they relate to other documents.
 flowchart LR
   a[Component A] --> b[Component B]
   b --> external[(External system)]
+  %% click a "<component>.md"
 ```
 
 ### Documents

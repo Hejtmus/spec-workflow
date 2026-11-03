@@ -18,7 +18,10 @@ exactly. A **checker** keeps every document in the same shape, whichever agent w
 Mermaid diagrams are the way into the documents: the system, the use cases of each actor, and a
 sequence diagram for each scenario, the paths the end-to-end tests follow. They are never normative.
 Each scenario names the statements of its steps, so the verification record shows which use cases and
-scenarios the tests verify, and every statement a user can observe appears in some scenario.
+scenarios the tests verify, and every statement a user can observe appears in some scenario. The
+system diagram links each document, so it stays a true map. `review.mjs` shows a change as word diffs
+and highlighted diagrams, and records what the author has reviewed. `map.mjs` derives the use cases
+of each actor, and the statements each scenario names.
 
 The goal is strong: the Specifications alone should be enough to rebuild the system without its code.
 
@@ -33,6 +36,8 @@ The goal is strong: the Specifications alone should be enough to rebuild the sys
 | [`tools/check-results.mjs`](tools/check-results.mjs) | the test results checker: reads JUnit XML and ties each statement to passing tests |
 | [`tools/check-release.mjs`](tools/check-release.mjs) | the release checker: packages to release, and whether each version is high enough for its statement changes |
 | [`tools/record.mjs`](tools/record.mjs) | runs the checkers and writes `verification.json`, the record a release is gated on |
+| [`tools/review.mjs`](tools/review.mjs) | writes the review page of what changed since the author's review, and records a review with `--approve` |
+| [`tools/map.mjs`](tools/map.mjs) | writes `docs/MAP.md`: the use cases by actor, the statements with what names them, and the documents the scenarios join |
 | [`bin/init.mjs`](bin/init.mjs) | sets up `docs/` in a project, or updates its vendored copy |
 
 ## Getting started
@@ -57,8 +62,8 @@ list. Nothing existing is overwritten. Then:
 4. Release on every push to the main branch: every package version without a release tag, only
    when `verification.json` passed, and attach the record to the release (`WORKFLOW.md` §11).
 5. Add the block from [`AGENTS.md`](AGENTS.md) to your agents' instructions.
-6. Draw the system diagram under `## System` in `docs/README.md`, then write your first architecture
-   document from `docs/templates/architecture.md`; `docs/templates/example-architecture.md` shows one
+6. Draw the system diagram under `## System` in `docs/README.md`, linking each document with `click`,
+   then write your first architecture document from `docs/templates/architecture.md`; `docs/templates/example-architecture.md` shows one
    with its use cases and scenarios.
 
 An existing project can adopt it gradually. Documents that are not restructured yet get

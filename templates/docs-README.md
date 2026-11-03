@@ -14,13 +14,16 @@ two. Check the documents with `node docs/tools/check-docs.mjs docs`.
 
 ## System
 
-<!-- The system: its boundary, components, external systems and main data flows; a subgraph per project in a repository of several (WORKFLOW §5.4). -->
+<!-- The system: its boundary, components, external systems and main data flows; a subgraph per project in a repository of several. Each documented node links its document with click (WORKFLOW §5.4). -->
 
 ```mermaid
 flowchart LR
   user[User] --> app["<Project>"]
   app --> external[(External service)]
+  %% click app "architecture/<subject>.md"
 ```
+
+<!-- Optional: ## Flows, the use cases and scenarios whose components share no index, with `prefix` in the front matter (WORKFLOW §5.4). -->
 
 ## Documents
 
