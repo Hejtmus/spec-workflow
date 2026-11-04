@@ -1,6 +1,6 @@
 ---
 type: workflow
-version: 4.1.0
+version: 5.0.0
 ---
 
 # Spec Workflow
@@ -242,18 +242,22 @@ stated once:
 - A use case names statements in its row. A scenario names them in its paragraph and in its
   diagrams, up to the next entry or heading. Prose elsewhere links nothing. A use case also has the
   statements of its scenarios, so a use case with scenarios leaves its own `Statements` empty.
-- A test carries the IDs of the statements it checks (§6.2), never the ID of a use case. A test MAY
-  reference its scenario in a comment (`// AJ1a`), like any code (§6.4). The reference proves
-  nothing.
+- A test carries the IDs of the statements it checks (§6.2). A test that walks a scenario also carries
+  the scenario's ID: `it('AJ1a, AUTH-1, AUTH-3: signs in and keeps the session', …)`. One test MAY walk
+  several scenarios. A test never carries the ID of a use case: a use case has the coverage of its
+  scenarios.
 - `docs/README.md` names in `scenario-levels` the levels that run the system as its users meet it,
   usually `[e2e]`. Every current statement verified at one of them is named by a scenario, so that
   everything a user can observe is in a picture.
 
 A use case or scenario is **verified** when every current statement it names is verified, and
-**new** when it names no current statement but a new one. A scenario is **covered** at a level when
-one of its current statements passes a test of that level. The verification record lists each
-(§11.2). None of this measures how well a test checks a statement: the falsification audit does
-(§6.3).
+**new** when it names no current statement but a new one. Verified says that each statement has its
+evidence, possibly from separate tests, and not that anything ran the journey. A scenario is
+**covered** at a level when a passing test of that level carries its ID, and no failing one does. A
+scenario **owes** each level of `scenario-levels` at which it names a current statement that names
+test files. A scenario uncovered at a level it owes stops a release (§9, §11). The verification
+record lists each (§11.2). None of this measures how well a test checks a statement, or that a test
+walks the scenario it names: the falsification audit does (§6.3).
 
 **Changes.** An RFC that changes the system's structure or a scenario shows the target diagram in
 its Specification, with what changes marked. In a flowchart, the changed nodes take a class:
@@ -360,7 +364,7 @@ Every other failure propagates unchanged.
 
 ### 6.2 Tests
 
-- A test that checks a statement carries the statement's ID in its own title, for example `it('SEC-4: reads a missing secret as undefined', …)`. A test that checks several statements carries each ID.
+- A test that checks a statement carries the statement's ID in its own title, for example `it('SEC-4: reads a missing secret as undefined', …)`. A test that checks several statements carries each ID. A test that walks a scenario also carries the scenario's ID (§5.4).
 - `- Test:` names the files that hold those tests, by path from the repository root. The documentation checker confirms that each file exists and contains the ID. A new statement keeps `none yet` until its RFC's code is committed, even when its tests are written first.
 - **A statement is tested at the boundary it describes.** A mock of what the statement is about proves nothing about it. The level follows from the statement:
   - a statement about the contract of a function or module: a **unit** test through its public interface;
@@ -468,7 +472,7 @@ Its `##` sections, in order: `Summary`, `Files`, `Specification`, `Non-goals`, `
   The `changes` key classifies each change and removal (§11.3). An RFC that changes what an actor
   can do, or how a use case runs, also gives its new use case and scenario entries, with their
   diagrams (§5.4).
-- **Tests** gives each test by file, level and exact title, the title carrying the statement IDs it checks.
+- **Tests** gives each test by file, level and exact title, the title carrying the statement IDs it checks and the scenario it walks.
   It gives the test's assertion as *given / when / then*, in terms of behavior. The author reviews
   these descriptions instead of the test code.
 - **Critique** has the three paragraphs `**Pros**`, `**Cons & trade-offs**` and
@@ -529,7 +533,9 @@ after the tests, with the JUnit XML reports they produced. It checks, and exits 
 
 1. every current statement that names test files has, for each of its levels, a passing test whose title carries its ID in a report of that level, and no failing one;
 2. every statement ID in a test title is defined and not removed;
-3. every report is labeled with a declared level.
+3. every scenario has, for each level it owes (§5.4), a passing test whose title carries its ID in a report of that level, and no failing one;
+4. every scenario ID in a test title is defined, and no title carries the ID of a use case;
+5. every report is labeled with a declared level.
 
 It warns about a test that carries the ID of an `unverified` statement. It ignores the statements of a
 document with `conforms: false`.
@@ -558,7 +564,7 @@ JUnit XML, writes the verification record (§11.2), and exits non-zero unless ev
 - **From 3.2 to 3.3:** an RFC whose code is committed is `auditing` until its falsification audit finds nothing open; the audit's findings are fixed by amending the same RFC, and the RFC is then `implemented` with `audit` (§8.2). Set `audit-from` in `docs/README.md` to the number of the first RFC not yet implemented. An RFC implemented before it keeps its text. Until `audit-from` is set, the checker warns.
 - **From 3.x to 4.0:** draw the system diagram under `## System` in `docs/README.md`, and one in the `Overview` of each architecture index. Move any `mermaid` block out of a Specification into the Design. Use cases (`J`) are a new category of IDs, so a token such as `GJ1` with a declared prefix is now an ID: rename a mention that means something else. Draw the scenarios of the components that users meet, then set `scenario-levels` in `docs/README.md`; until it is set, the checker warns (§5.4). Optionally, start a glossary (§5.5).
 - **From 4.0 to 4.1:** no document changes. The checker warns until each document is on its map: add a `click` line for each documented node of the system diagram and of the `Overview` diagrams, and an edge for each pair of documents a scenario joins (§5.4). Optionally, review the documents and approve them (§5.6), commit `docs/MAP.md` (§5.7), and move flows across documents under `## Flows` (§5.4).
-- **From 4.x to 5.0:** the checker warns until `docs/README.md` has a `## Placement` and a `## Verification`, each a diagram or a sentence (§5.4). The system diagram no longer has to link every document: optionally, move detail down and link it through the documents it links (§5.4).
+- **From 4.x to 5.0:** give the test that walks each scenario the scenario's ID in its title, and remove any use case ID from a title; until each scenario is covered at the levels it owes, `check-results.mjs` reports errors and no release is possible, so a project stays on its version until that is done (§5.4). Add `## Placement` and `## Verification` to `docs/README.md`, each a diagram or a sentence; until then, the checker warns (§5.4). The system diagram no longer has to link every document: optionally, move detail down and link it through the documents it links (§5.4).
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
 ## 11. Integration and release
@@ -593,7 +599,7 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
   "statements": { "total": 41, "verified": 37, "unverified": ["DEP-3", "SEC-7"], "new": ["STO-9"], "without_scenario": [] },
   "documents": { "total": 6, "reviewed": 5, "unreviewed": ["architecture/sign-in.md"] },
   "use_cases": { "total": 2, "verified": 1, "unverified": ["AJ2"], "new": ["AJ3"] },
-  "scenarios": { "total": 3, "verified": 2, "unverified": ["AJ2a"], "new": ["AJ3a"], "uncovered": { "unit": ["AJ2a"], "e2e": ["AJ2a"] } },
+  "scenarios": { "total": 3, "verified": 2, "unverified": ["AJ2a"], "new": ["AJ3a"], "uncovered": { "e2e": ["AJ2a"] } },
   "tests": {
     "total": 124, "passed": 124, "failed": 0, "skipped": 0, "carrying_ids": 98,
     "levels": { "unit": { "total": 101, "passed": 101, "failed": 0, "skipped": 0 }, "e2e": { "total": 23, "passed": 23, "failed": 0, "skipped": 0 } }
@@ -614,7 +620,7 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
   item changed since (§5.6). `unreviewed` lists the others, by path from `docs/`.
 - `use_cases` and `scenarios` count the current use cases and scenarios of conforming documents
   (§5.4). `unverified` lists those not verified, `new` those not implemented, and `uncovered` the
-  scenarios with no passing test of a level, for each declared level.
+  scenarios not covered at a level they owe, for each level of `scenario-levels`.
 - `carrying_ids` counts the tests whose title carries at least one statement ID. `levels` counts the
   tests of each level.
 - `deferred` lists the levels the run deferred. `releasable` is true when every check passed and no
