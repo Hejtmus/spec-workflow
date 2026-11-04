@@ -314,7 +314,10 @@ release.
 each document with changed items, in the order of the system diagram, the items as word diffs
 (`<del>` and `<ins>`), its diagrams of changed items and of scenarios that name a changed
 statement with the changes marked as in an RFC (§5.4), and the RFCs that name its changed statements.
-The system diagram heads the page, with the changed documents marked. A document without
+The system diagram heads the page, with the changed documents marked. What changed in `## Placement`
+and `## Testing and release` of `docs/README.md` since `--since` or the last tag follows it, as a word
+diff of the prose and the diagrams before and now. These sections have no `reviewed` and no approval,
+and with neither `--since` nor a tag they are not shown. A document without
 `reviewed` is compared with `--since`, or else with the last tag, or else shown whole. The page is
 Markdown, for a pull request, a CI job summary or an editor; it is not kept in `docs/`.
 

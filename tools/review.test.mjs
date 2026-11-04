@@ -76,6 +76,28 @@ describe('review', () => {
     assert.ok(page.includes('- [RFC-0001: Cleanup](docs/rfcs/0001-cleanup.md), draft: SEC-2'))
   })
 
+  test('the page shows what changed in the sections of the index on placement and on testing, whose comments do not count', () => {
+    const { root, hash } = committedProject()
+    const index = readFileSync(join(root, 'docs/README.md'), 'utf-8')
+    const page = (text) => { writeFileSync(join(root, 'docs/README.md'), text); return reviewPage(join(root, 'docs'), { since: hash }) }
+    const prose = page(edit(index, 'The unit and e2e tests run in the test process', 'The unit and e2e tests run against an emulator'))
+    assert.ok(prose.includes(`## docs/README.md, since ${hash}`), prose)
+    assert.ok(prose.includes('**Testing and release**, changed:'))
+    assert.ok(prose.includes('<del>in the test process</del> <ins>against an emulator</ins>'), prose)
+    assert.ok(!prose.includes('**Placement**'))
+    const diagram = page(edit(index, "Linked into the caller's process; owns nothing.", "Linked into the caller's process.\n\n```mermaid\nflowchart TB\n  app[The app]\n```"))
+    assert.ok(diagram.includes('**Placement**, changed:'))
+    assert.ok(diagram.includes('*Now*\n\n```mermaid\nflowchart TB\n  app[The app]\n```'), diagram)
+    assert.ok(!diagram.includes('*Before*'))
+    assert.ok(!page(edit(index, 'The unit and e2e tests run', '<!-- noted -->\nThe unit and e2e tests run')).includes('## docs/README.md'))
+  })
+
+  test('with no commit to compare with, the sections of the index are not shown', () => {
+    const { root } = committedProject()
+    writeFileSync(join(root, 'docs/README.md'), edit(readFileSync(join(root, 'docs/README.md'), 'utf-8'), 'The unit and e2e tests run in the test process', 'The unit and e2e tests run against an emulator'))
+    assert.ok(!reviewPage(join(root, 'docs')).includes('**Testing and release**'))
+  })
+
   test('a document without changes since its review is left out', () => {
     const { root, hash } = committedProject()
     writeFileSync(join(root, SECRETS), edit(readFileSync(join(root, SECRETS), 'utf-8'), 'verified: abc1234', `verified: abc1234\nreviewed: ${hash}`))

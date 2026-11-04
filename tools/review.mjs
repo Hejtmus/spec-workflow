@@ -7,14 +7,16 @@
  *
  * Writes, as Markdown, what changed in each architecture document since its `reviewed` commit, or else
  * since --since or the last tag: word diffs of its statements, Design entries and sections, its diagrams
- * with the changed steps and nodes highlighted, and the RFCs that name its changed statements.
+ * with the changed steps and nodes highlighted, and the RFCs that name its changed statements. Also what
+ * changed in the sections of docs/README.md on where the project runs and how it is tested, since --since
+ * or the last tag.
  * --approve sets `reviewed` of the documents to HEAD.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { dirname, relative, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { analyze, clicksOf, diagramsIn, documentAt, documentItems, fencedBlocks, isScenario, itemChanges, lineItems, parseFrontMatter, prefixOf, reachedFrom, sectionOf } from './check-docs.mjs'
+import { analyze, clicksOf, diagramsIn, documentAt, documentItems, fencedBlocks, isScenario, itemChanges, lineItems, parseFrontMatter, prefixOf, reachedFrom, sectionLines, sectionOf, VIEWS } from './check-docs.mjs'
 
 const RECT_COLORS = { added: 'rgba(26,127,55,0.15)', changed: 'rgba(154,103,0,0.15)', removed: 'rgba(207,34,46,0.15)' }
 const CLASS_NAMES = { added: 'new', changed: 'changed', removed: 'removed' }
@@ -241,6 +243,45 @@ function renderSystem (index, reviews) {
   })
 }
 
+/** The lines of a section of the index, without comments; `null` when it has none. */
+function viewLines (doc, name) {
+  const heading = doc === null ? undefined : sectionOf(doc, 2, name)
+  if (heading === undefined) return null
+  const { start, end } = sectionLines(doc, heading)
+  return doc.raw.slice(start, end).join('\n').replace(/<!--[\s\S]*?-->/g, '').split('\n')
+}
+
+const isSameText = (a, b) => a.join(' ').replace(/\s+/g, ' ').trim() === b.join(' ').replace(/\s+/g, ' ').trim()
+const diagramsOfLines = (lines) => fencedBlocks(lines).map(block => lines.slice(block.start + 1, block.end))
+
+function renderViewProse (before, after) {
+  const [was, now] = [proseOf({ lines: before ?? [], kind: 'section' }), proseOf({ lines: after ?? [], kind: 'section' })]
+  if (isSameText(was, now)) return []
+  return [...quoted(wordDiff(was, now)), '']
+}
+
+function renderViewDiagrams (before, after) {
+  const [was, now] = [diagramsOfLines(before ?? []), diagramsOfLines(after ?? [])]
+  if (isSameText(was.flat(), now.flat())) return []
+  const titled = (title, diagrams) => (diagrams.length === 0 ? [] : [`*${title}*`, '', ...diagrams.flatMap(d => [...fenced(d), ''])])
+  return [...titled('Before', was), ...titled('Now', now)]
+}
+
+/** What changed in a section of the index, as a reader of the page needs it: a word diff of its prose, and its diagrams before and now. */
+function renderView (name, before, after) {
+  if (isSameText(before ?? [], after ?? [])) return []
+  const change = before === null ? 'added' : after === null ? 'removed' : 'changed'
+  return [`**${name}**, ${change}:`, '', ...renderViewProse(before, after), ...renderViewDiagrams(before, after)]
+}
+
+/** The sections of the index on where the project runs and how it is tested, compared with `base` (WORKFLOW §5.6). */
+function renderViews (index, base) {
+  if (index === undefined || base === null) return []
+  const before = documentAt(index, String(base))
+  const changes = Object.keys(VIEWS).flatMap(name => renderView(name, viewLines(before, name), viewLines(index, name)))
+  return changes.length === 0 ? [] : [`## docs/README.md, since ${base}`, '', ...changes]
+}
+
 /** The review page of `docsDir` (WORKFLOW §5.6): each document compared with its `reviewed` commit, or else with `since` or the last tag. */
 function reviewPage (docsDir, { since = null, out = null } = {}) {
   const analysis = analyze(docsDir)
@@ -258,8 +299,10 @@ function reviewPage (docsDir, { since = null, out = null } = {}) {
   }
   const shown = reviews.filter(r => isAffecting(r, context))
   const intro = `Each document is compared with its \`reviewed\` commit, or else with ${fallback === null ? 'its first version' : fallback}. Approve one with \`node docs/tools/review.mjs docs --approve <document>\`.`
-  if (shown.length === 0) return ['# Review', '', intro, '', 'No document changed since its review.', ''].join('\n')
-  return ['# Review', '', intro, '', '## System', '', ...renderSystem(index, reviews), '## Documents', '', ...shown.flatMap(r => renderDocument(r, context))].join('\n')
+  const views = renderViews(index, fallback)
+  if (shown.length === 0 && views.length === 0) return ['# Review', '', intro, '', 'No document changed since its review.', ''].join('\n')
+  const documents = shown.length === 0 ? [] : ['## Documents', '', ...shown.flatMap(r => renderDocument(r, context))]
+  return ['# Review', '', intro, '', '## System', '', ...renderSystem(index, reviews), ...views, ...documents].join('\n')
 }
 
 // ─── Approval ───────────────────────────────────────────────────────────────

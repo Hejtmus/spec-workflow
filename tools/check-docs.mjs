@@ -1283,7 +1283,7 @@ function main () {
 }
 
 export {
-  analyze, check, createReport, printReport, renderMap, sectionLines, slug, parseFrontMatter, CHANGE, MAP_FILE,
+  analyze, check, createReport, printReport, renderMap, sectionLines, slug, parseFrontMatter, CHANGE, MAP_FILE, VIEWS,
   clicksOf, diagramsIn, documentAt, idToken, reachedFrom, documentItems, fencedBlocks, isScenario, itemChanges, lineItems, prefixOf, sectionOf
 }
 
