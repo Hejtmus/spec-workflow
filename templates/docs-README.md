@@ -23,6 +23,30 @@ flowchart LR
   %% click app "architecture/<subject>.md"
 ```
 
+## Placement
+
+<!-- Where each built thing runs, and what each instance alone owns there; or one sentence when there is nothing to draw, such as "Linked into the caller's process; owns nothing." (WORKFLOW §5.4). -->
+
+```mermaid
+flowchart TB
+  subgraph boundary [Where it runs]
+    subgraph instance ["<Project>, built from its source"]
+      data[(What this instance alone owns)]
+    end
+  end
+```
+
+## Verification
+
+<!-- How a change gets from a commit to a release, and what each test level runs against; or one sentence when there is nothing to draw (WORKFLOW §5.4). -->
+
+```mermaid
+flowchart LR
+  start[What starts a run] --> build[Build] --> tests[A test level]
+  tests --> target[(What it runs against)]
+  tests --> release[Release]
+```
+
 <!-- Optional: ## Flows, the use cases and scenarios whose components share no index, with `prefix` in the front matter (WORKFLOW §5.4). -->
 
 ## Documents

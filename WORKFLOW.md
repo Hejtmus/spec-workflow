@@ -60,7 +60,7 @@ to leave open.
 
 ```
 docs/
-  README.md                  index: the system diagram, documents, ID prefixes, coverage, glossary, workflow version
+  README.md                  index: the system, placement and verification diagrams, documents, ID prefixes, coverage, glossary, workflow version
   MAP.md                     generated views of the use cases, statements and scenarios (§5.7), optional
   WORKFLOW.md                verbatim copy of this file
   templates/                 skeletons for every document type, and a worked example
@@ -171,6 +171,8 @@ statement holds and the diagram is corrected. When a diagram and the code disagr
 | Kind | Mermaid | Where | Drawn |
 | :-- | :-- | :-- | :-- |
 | System | `flowchart`, a `subgraph` per boundary (C4-style) | `## System` of `docs/README.md`; the `Overview` of each architecture index | always |
+| Placement | `flowchart`, a `subgraph` per boundary and per instance | `## Placement` of `docs/README.md` | always, or a sentence when there is nothing to draw |
+| Verification | `flowchart` | `## Verification` of `docs/README.md` | always, or a sentence when there is nothing to draw |
 | Component | `flowchart`; `classDiagram`, `erDiagram` or `stateDiagram-v2` where relations, a data model or states matter | the component's `Role` | when its parts or dependencies are worth seeing |
 | Use case | `flowchart` | `### Use cases` | when actors use the component directly |
 | Sequence | `sequenceDiagram` | `### Scenarios`, after the scenario's paragraph | for each scenario, unless it is one request and its response |
@@ -178,9 +180,10 @@ statement holds and the diagram is corrected. When a diagram and the code disagr
 A diagram stays at the level of its document. The system diagram shows the components and the
 external systems, and, in a repository of several projects, one `subgraph` per project. A
 component's diagram shows its parts and what it depends on, not its functions. A diagram of more
-than about 15 nodes is split by its boundaries into diagrams that link each other.
+than about 15 nodes is split by its boundaries into diagrams that link each other. A detail that
+only some readers need stands behind a node that links it, not on the diagram every reader opens.
 
-**Map links.** The system diagram and the `Overview` diagrams are the map of the documents. A node
+**Map links.** The diagrams that link documents are the map of the documents. A node
 that stands for a documented component links its document with `click`, the path relative to the
 diagram's document:
 
@@ -188,10 +191,30 @@ diagram's document:
 click auth "architecture/sign-in.md"
 ```
 
-The system diagram links every architecture document outside a directory, and every index. An
-`Overview` links every document of its directory. Two documents that a scenario joins, by naming
-statements of both, are joined by an edge on the diagram that maps them, directly or through a
-`subgraph` around either node. A component drawn but not documented has no link.
+Every architecture document outside a directory, and every index, is reached from `docs/README.md`
+by following `click` links: directly, or through the diagrams of the documents they link. A small
+project links them all from its system diagram. A larger one links groups, and the document of each
+group links what is under it, so that no diagram outgrows its level. An `Overview` links every
+document of its directory. Two documents that a scenario joins, by naming statements of both, are
+joined by an edge on each diagram that maps them: directly, through a `subgraph` around either node,
+or through the nodes that lead to them. A component drawn but not documented has no link.
+
+**Placement.** `## Placement` in `docs/README.md` answers: where does each built thing run, and what
+does it own there? A built thing is anything the project builds and hands on: a service, a program,
+a library, an image. A boundary is what it runs within: a cloud project, a server, a user's machine,
+a board, the process of the program that links it. A boundary is a `subgraph`, and so is each
+instance of a built thing inside it, named with what it is built from and holding what that instance
+alone owns: a database, a bucket, a data directory. What several instances share stands outside them,
+with an edge from each that uses it. A project that others run draws the shape it asks of them, and,
+apart, whatever it runs itself. A project with nothing to draw says so in a sentence: *Linked into the
+caller's process; owns nothing.*
+
+**Verification.** `## Verification` in `docs/README.md` answers: how does a change get from a commit
+to a release, and what does each test level run against? It shows what starts each run, the steps of
+the run, and, for each level of `levels` (§6.2), what that level runs against: nothing outside its
+process, an emulator, a development server, a live environment, a target board. A level or a part
+that no run checks is drawn as such. A project with nothing to draw says so in a sentence.
+[`templates/example-docs-README.md`](templates/example-docs-README.md) shows both for a library.
 
 **Use cases.** A use case is a goal an actor reaches through the system, named from the actor's view
 as a verb and an object: *Sign in*, *Recover password*. An actor is a role or an external system,
@@ -245,7 +268,7 @@ class AJ3 new
 In a sequence diagram, the changed steps stand in a `rect`: `rect rgba(26,127,55,0.15)` for new,
 `rect rgba(154,103,0,0.15)` for changed, and `rect rgba(207,34,46,0.15)` for removed.
 
-**Checks.** The documentation checker reads a `mermaid` block for the structure Mermaid needs, not
+**Checks.** A `## Placement` or `## Verification` that is missing or empty is a warning. The documentation checker reads a `mermaid` block for the structure Mermaid needs, not
 its full grammar: a known diagram type, a flowchart direction, `subgraph`, `alt`, `opt`, `loop`,
 `par`, `critical`, `break`, `rect` and `box` closed by `end`, `else`, `and` and `option` inside their
 blocks, and the braces of class, entity and state diagrams. Every ID and statement a diagram names
@@ -495,7 +518,8 @@ checks out the full history.
 8. diagrams: each `mermaid` block declares a Mermaid diagram type and closes its blocks, and none stands in a Specification; `docs/README.md` has a `## System` diagram and each architecture index one in its `Overview`; every current statement at a level of `scenario-levels` is named by a scenario, and, as a warning, `scenario-levels` not set (§5.4);
 9. terms: each term of the glossary is defined once (§5.5);
 10. review: as a warning, the items of a document changed since its `reviewed` commit (§5.6);
-11. map: as warnings, a document missing from its map, and two documents joined by a scenario with no edge between them on the map; `docs/MAP.md`, when it exists, what `map.mjs` writes (§5.4, §5.7).
+11. map: as warnings, a document no chain of `click` links reaches from `docs/README.md`, a document missing from the `Overview` of its directory, and two documents joined by a scenario with no edge between them on a diagram that maps them; `docs/MAP.md`, when it exists, what `map.mjs` writes (§5.4, §5.7);
+12. views: as warnings, `## Placement` or `## Verification` missing or empty in `docs/README.md` (§5.4).
 
 A document with `conforms: false` is checked only for front matter and links, and is reported as a
 warning until it is restructured.
@@ -534,6 +558,7 @@ JUnit XML, writes the verification record (§11.2), and exits non-zero unless ev
 - **From 3.2 to 3.3:** an RFC whose code is committed is `auditing` until its falsification audit finds nothing open; the audit's findings are fixed by amending the same RFC, and the RFC is then `implemented` with `audit` (§8.2). Set `audit-from` in `docs/README.md` to the number of the first RFC not yet implemented. An RFC implemented before it keeps its text. Until `audit-from` is set, the checker warns.
 - **From 3.x to 4.0:** draw the system diagram under `## System` in `docs/README.md`, and one in the `Overview` of each architecture index. Move any `mermaid` block out of a Specification into the Design. Use cases (`J`) are a new category of IDs, so a token such as `GJ1` with a declared prefix is now an ID: rename a mention that means something else. Draw the scenarios of the components that users meet, then set `scenario-levels` in `docs/README.md`; until it is set, the checker warns (§5.4). Optionally, start a glossary (§5.5).
 - **From 4.0 to 4.1:** no document changes. The checker warns until each document is on its map: add a `click` line for each documented node of the system diagram and of the `Overview` diagrams, and an edge for each pair of documents a scenario joins (§5.4). Optionally, review the documents and approve them (§5.6), commit `docs/MAP.md` (§5.7), and move flows across documents under `## Flows` (§5.4).
+- **From 4.x to 5.0:** the checker warns until `docs/README.md` has a `## Placement` and a `## Verification`, each a diagram or a sentence (§5.4). The system diagram no longer has to link every document: optionally, move detail down and link it through the documents it links (§5.4).
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
 ## 11. Integration and release
