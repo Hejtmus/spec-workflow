@@ -37,11 +37,12 @@ system's structure or to a scenario shows the target diagram, with what changes 
 
 ## Tests
 
-Each test by file, level and exact title, the title carrying the statement IDs it checks, and its assertion
-as *given / when / then*, in terms of behavior. The author reviews these descriptions, not the test
+Each test by file, level and exact title, the title carrying the statement IDs it checks, and the ID of
+the scenario it walks if any, and its assertion as *given / when / then*, in terms of behavior. The author reviews these descriptions, not the test
 code.
 
 - `<test file>` (<level>) › `<CODE>-1: <title>`: given …, when …, then ….
+- `<test file>` (e2e) › `<PREFIX>J1a, <CODE>-1: <title>`: given …, when …, then ….
 
 ## Steps
 

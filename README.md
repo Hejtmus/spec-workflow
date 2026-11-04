@@ -16,11 +16,11 @@ through **RFCs**, precise change plans written so that even a less capable agent
 exactly. A **checker** keeps every document in the same shape, whichever agent wrote it.
 
 Mermaid diagrams are the way into the documents: the system, the use cases of each actor, and a
-sequence diagram for each scenario, the paths the end-to-end tests follow, where each built thing runs
-and how a change is verified. They are never normative.
+sequence diagram for each scenario, the paths the end-to-end tests follow, where each artifact runs
+and what each test level runs against. They are never normative.
 Each scenario names the statements of its steps, so the verification record shows which use cases and
-scenarios the tests verify, and every statement a user can observe appears in some scenario. The
-system diagram links each document, so it stays a true map. `review.mjs` shows a change as word diffs
+scenarios the tests verify, and every statement a user can observe appears in some scenario. A chain of
+links from the system diagram reaches each document, so it stays a true map. `review.mjs` shows a change as word diffs
 and highlighted diagrams, and records what the author has reviewed. `map.mjs` derives the use cases
 of each actor, and the statements each scenario names.
 
@@ -63,8 +63,9 @@ list. Nothing existing is overwritten. Then:
 4. Release on every push to the main branch: every package version without a release tag, only
    when `verification.json` passed, and attach the record to the release (`WORKFLOW.md` §11).
 5. Add the block from [`AGENTS.md`](AGENTS.md) to your agents' instructions.
-6. Draw the system under `## System` in `docs/README.md`, linking each document with `click`, where each
-   built thing runs under `## Placement`, and how a change is verified under `## Verification`
+6. Draw the system under `## System` in `docs/README.md`, linking each document or group of documents
+   with `click`, where each artifact runs under `## Placement`, and what each test level runs against and
+   what stops a release under `## Verification`
    (`docs/templates/example-docs-README.md` shows them for a library), then write your first architecture document from `docs/templates/architecture.md`; `docs/templates/example-architecture.md` shows one
    with its use cases and scenarios.
 

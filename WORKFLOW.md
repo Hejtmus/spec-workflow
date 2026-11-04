@@ -49,7 +49,7 @@ described in RFC 2119 and RFC 8174 when, and only when, they appear in capitals.
 | RFC | collaborative; the author reviews its test descriptions | elaborate in full technical detail under the author's guidance |
 | Tests | — | written from the Specification and the RFC, SHOULD be by an agent that has not seen the implementation (§8.2) |
 | Code | — | implement RFCs exactly as written |
-| Falsification audits | — | an agent that did not write the code, before the RFC is implemented (§6.3, §8.2) |
+| Falsification and scenario audits | — | an agent that did not write the code, before the RFC is implemented (§6.3, §8.2) |
 
 An agent that needs a decision of the author asks the author and waits for the answer. It does not
 write the question into a document, and does not commit it. The answer goes into the document with
@@ -63,7 +63,7 @@ docs/
   README.md                  index: the system, placement and verification diagrams, documents, ID prefixes, coverage, glossary, workflow version
   MAP.md                     generated views of the use cases, statements and scenarios (§5.7), optional
   WORKFLOW.md                verbatim copy of this file
-  templates/                 skeletons for every document type, and a worked example
+  templates/                 skeletons for every document type, and worked examples
   tools/check-docs.mjs       the documentation checker
   tools/check-results.mjs    the test results checker
   tools/check-release.mjs    the release checker
@@ -97,7 +97,7 @@ Every document starts with front matter: `---` lines around `key: value` pairs. 
 
 | `type` | Keys |
 | :-- | :-- |
-| `docs-index` | `workflow`: the version of this file that the project follows; `levels`: the test levels of the project, such as `[unit, integration, e2e]` (§6.2); `sources`: the directories, from the repository root, whose files are checked for references (§6.4); `audit-from`: the number of the first RFC whose `audit` is required (§8.2); `scenario-levels`: the levels whose statements scenarios name (§5.4); `prefix`: the ID prefix of the flows across documents under `## Flows` (§5.4) |
+| `docs-index` | `workflow`: the version of this file that the project follows; `levels`: the test levels of the project, such as `[unit, integration, e2e]` (§6.2); `sources`: the directories, from the repository root, whose files are checked for references (§6.4); `audit-from`: the number of the first RFC whose `audit` is required (§8.2); `scenario-levels`, required: the levels whose statements scenarios name, `[]` for none (§5.4); `prefix`: the ID prefix of the flows across documents under `## Flows` (§5.4) |
 | `architecture` | `title`; `prefix`: the ID prefix, unique in the project; `codes`: statement codes, unique in the project; `verified`: the commit at which the *current* text was last checked against the code; `conforms`: `false` only for a document written before the project adopted the workflow; `reviewed`: the commit at which the author last reviewed the document (§5.6) |
 | `architecture-index` | the same keys as `architecture`. The directory's documents share its `prefix` and its register. |
 | `rfc-index` | none: the list of the RFCs in its directory, `rfcs/README.md` |
@@ -171,8 +171,8 @@ statement holds and the diagram is corrected. When a diagram and the code disagr
 | Kind | Mermaid | Where | Drawn |
 | :-- | :-- | :-- | :-- |
 | System | `flowchart`, a `subgraph` per boundary (C4-style) | `## System` of `docs/README.md`; the `Overview` of each architecture index | always |
-| Placement | `flowchart`, a `subgraph` per boundary and per instance | `## Placement` of `docs/README.md` | always, or a sentence when there is nothing to draw |
-| Verification | `flowchart` | `## Verification` of `docs/README.md` | always, or a sentence when there is nothing to draw |
+| Placement | `flowchart`, a `subgraph` per boundary and per instance | `## Placement` of `docs/README.md` | always; a sentence when there is nothing to draw |
+| Verification | `flowchart` | `## Verification` of `docs/README.md`, small, and the document it links | always; a sentence when that says it all |
 | Component | `flowchart`; `classDiagram`, `erDiagram` or `stateDiagram-v2` where relations, a data model or states matter | the component's `Role` | when its parts or dependencies are worth seeing |
 | Use case | `flowchart` | `### Use cases` | when actors use the component directly |
 | Sequence | `sequenceDiagram` | `### Scenarios`, after the scenario's paragraph | for each scenario, unless it is one request and its response |
@@ -192,29 +192,33 @@ click auth "architecture/sign-in.md"
 ```
 
 Every architecture document outside a directory, and every index, is reached from `docs/README.md`
-by following `click` links: directly, or through the diagrams of the documents they link. A small
-project links them all from its system diagram. A larger one links groups, and the document of each
+by following `click` links: directly, or through the documents they link. Only a node a flowchart draws
+links, on the diagrams of the map: `## System`, `## Placement` and `## Verification` of
+`docs/README.md`, the `Overview` of an index and the `Role` of a document. `docs/MAP.md` and the RFCs
+are not on the way. A small project links them all from its system diagram. A larger one links groups, and the document of each
 group links what is under it, so that no diagram outgrows its level. An `Overview` links every
 document of its directory. Two documents that a scenario joins, by naming statements of both, are
 joined by an edge on each diagram that maps them: directly, through a `subgraph` around either node,
 or through the nodes that lead to them. A component drawn but not documented has no link.
 
-**Placement.** `## Placement` in `docs/README.md` answers: where does each built thing run, and what
-does it own there? A built thing is anything the project builds and hands on: a service, a program,
+**Placement.** `## Placement` in `docs/README.md` answers: where does each artifact run, and what
+does it own there? An artifact is anything the project builds and hands on: a service, a program,
 a library, an image. A boundary is what it runs within: a cloud project, a server, a user's machine,
 a board, the process of the program that links it. A boundary is a `subgraph`, and so is each
-instance of a built thing inside it, named with what it is built from and holding what that instance
+instance of an artifact inside it, named with what it is built from and holding what that instance
 alone owns: a database, a bucket, a data directory. What several instances share stands outside them,
 with an edge from each that uses it. A project that others run draws the shape it asks of them, and,
 apart, whatever it runs itself. A project with nothing to draw says so in a sentence: *Linked into the
 caller's process; owns nothing.*
 
-**Verification.** `## Verification` in `docs/README.md` answers: how does a change get from a commit
-to a release, and what does each test level run against? It shows what starts each run, the steps of
-the run, and, for each level of `levels` (§6.2), what that level runs against: nothing outside its
-process, an emulator, a development server, a live environment, a target board. A level or a part
-that no run checks is drawn as such. A project with nothing to draw says so in a sentence.
-[`templates/example-docs-README.md`](templates/example-docs-README.md) shows both for a library.
+**Verification.** `## Verification` in `docs/README.md` answers: what does each test level run
+against, and what stops a release? It is a sentence or a small diagram, for a reader who wants that
+answer and no more. It names each level of `levels` (§6.2) with what the level runs against: nothing
+outside its process, an emulator, a development server, a live environment, a target board. A level
+or a part that no run checks is said to be. A project whose runs fit there keeps them there. Otherwise
+it links the architecture document that shows them: what starts each run, its steps, and the
+environments it uses. [`templates/example-docs-README.md`](templates/example-docs-README.md) shows
+both sections for a library.
 
 **Use cases.** A use case is a goal an actor reaches through the system, named from the actor's view
 as a verb and an object: *Sign in*, *Recover password*. An actor is a role or an external system,
@@ -243,21 +247,23 @@ stated once:
   diagrams, up to the next entry or heading. Prose elsewhere links nothing. A use case also has the
   statements of its scenarios, so a use case with scenarios leaves its own `Statements` empty.
 - A test carries the IDs of the statements it checks (§6.2). A test that walks a scenario also carries
-  the scenario's ID: `it('AJ1a, AUTH-1, AUTH-3: signs in and keeps the session', …)`. One test MAY walk
+  the scenario's ID, with a statement the scenario names at the test's level: `it('AJ1a, AUTH-1, AUTH-3: signs in and keeps the session', …)`. One test MAY walk
   several scenarios. A test never carries the ID of a use case: a use case has the coverage of its
   scenarios.
 - `docs/README.md` names in `scenario-levels` the levels that run the system as its users meet it,
-  usually `[e2e]`. Every current statement verified at one of them is named by a scenario, so that
-  everything a user can observe is in a picture.
+  usually `[e2e]`, or `[]` when none does. Every current statement verified at one of them is named by
+  a scenario, so that everything a user can observe is in a picture.
 
 A use case or scenario is **verified** when every current statement it names is verified, and
 **new** when it names no current statement but a new one. Verified says that each statement has its
 evidence, possibly from separate tests, and not that anything ran the journey. A scenario is
-**covered** at a level when a passing test of that level carries its ID, and no failing one does. A
-scenario **owes** each level of `scenario-levels` at which it names a current statement that names
-test files. A scenario uncovered at a level it owes stops a release (§9, §11). The verification
-record lists each (§11.2). None of this measures how well a test checks a statement, or that a test
-walks the scenario it names: the falsification audit does (§6.3).
+**covered** at a level when a passing test of that level carries its ID and the ID of a current
+statement it names at that level, and no failing test of that level carries its ID. A scenario
+**requires** each level of `scenario-levels` at which it names a current statement that names test
+files. A scenario uncovered at a level it requires stops a release (§9, §11). The verification record
+lists each (§11.2). Covered is a claim that the checker can read from a title and a report's label,
+no more. Whether a test checks a statement well is for the falsification audit, and whether it walks
+the scenario it names is for the scenario audit (§6.3).
 
 **Changes.** An RFC that changes the system's structure or a scenario shows the target diagram in
 its Specification, with what changes marked. In a flowchart, the changed nodes take a class:
@@ -364,7 +370,7 @@ Every other failure propagates unchanged.
 
 ### 6.2 Tests
 
-- A test that checks a statement carries the statement's ID in its own title, for example `it('SEC-4: reads a missing secret as undefined', …)`. A test that checks several statements carries each ID. A test that walks a scenario also carries the scenario's ID (§5.4).
+- A test that checks a statement carries the statement's ID in its title as the report names it, for example `it('SEC-4: reads a missing secret as undefined', …)`. A test that checks several statements carries each ID. A test that walks a scenario also carries the scenario's ID (§5.4). Where a test's name must be an identifier, as in C, and so has no spaces, the ID is written with an underscore: `test_SEC_4_reads_a_missing_secret`.
 - `- Test:` names the files that hold those tests, by path from the repository root. The documentation checker confirms that each file exists and contains the ID. A new statement keeps `none yet` until its RFC's code is committed, even when its tests are written first.
 - **A statement is tested at the boundary it describes.** A mock of what the statement is about proves nothing about it. The level follows from the statement:
   - a statement about the contract of a function or module: a **unit** test through its public interface;
@@ -374,7 +380,7 @@ Every other failure propagates unchanged.
 
   Listing several levels verifies a statement from several sides. A unit test covers its edge cases cheaply, and an end-to-end test shows that it holds in the running system.
 - `docs/README.md` declares the project's `levels`, lowercase names such as `[unit, integration, e2e, contract]`. A project MAY add its own, such as `conformance`.
-- Each test run writes a JUnit XML report labeled with its level: `unit=reports/unit.xml`. The results checker confirms that every current statement that names test files has, for each of its levels, a passing test carrying its ID in a report of that level, and no failing test anywhere. It also confirms that every statement ID in a test title is defined and not removed.
+- Each test run writes a JUnit XML report labeled with its level: `unit=reports/unit.xml`. The results checker confirms that every current statement that names test files has, for each of its levels, a passing test carrying its ID in a report of that level, no failing test anywhere, and no test marked as expected to fail, which passes by failing, unless it cites a Finding that names the statement (§8.2). It also confirms that every statement ID in a test title is defined and not removed.
 - A run MAY **defer** a level that it cannot run, such as a contract test that needs credentials a pull request does not have. A missing test of a deferred level is a warning, and the verification record of that run is not releasable (§11.2).
 
 ### 6.3 Trust
@@ -388,6 +394,7 @@ by something other than the agent that wrote the code:
 | The test asserts what the statement says | the author, reviewing the RFC's description of each test (§8.1); a falsification audit |
 | The test was not shaped to fit the code | tests written before the code, by an agent that has not seen it (§8.2) |
 | The test exercises the statement at the boundary it describes | the author, declaring its `Level`; `check-results.mjs`, per level |
+| The test walks the scenario whose ID it carries | a scenario audit; `check-results.mjs` confirms only that it also carries a statement of the scenario at that level |
 | The test exists and carries the statement's ID | `check-docs.mjs` |
 | The test passes | `check-results.mjs` |
 
@@ -400,6 +407,12 @@ the statements it covered.
 An audit MUST run for every statement an RFC adds or changes, before the RFC is implemented. Its
 findings are fixed by amending that RFC (§8.2). An audit SHOULD also run during drift audits, and
 their findings are fixed through a new RFC.
+
+**Scenario audit.** An agent that did not write the code is given a scenario, the tests carrying its
+ID and the code. It removes a step of the scenario from the code. A test that still passes is a
+Finding. So is an outcome an `alt` of the scenario shows that no test reaches. An audit MUST run for
+every scenario an RFC adds or changes, at the same point and recorded in the same way as the
+falsification audit.
 
 The remaining trust is in the auditor. It is reduced by running the audit in a separate session,
 preferably on a different model. The author's occasional reading of code is a sample that shows how
@@ -454,6 +467,7 @@ A change that alters no Specification statement and no observable behavior skips
 document and the RFC. Examples are a refactor, a dependency update, a build or tooling change, or a
 performance change that no statement constrains. Such a change:
 - is committed on its own and passes the checker, the build and the tests;
+- updates `## Placement` and `## Verification` in the same commit, when it alters what they say;
 - MUST NOT change what a test carrying a statement ID asserts;
 - becomes an ordinary change, through the whole pipeline, as soon as it turns out to need a
   different behavior (discovery rule).
@@ -481,9 +495,9 @@ Its `##` sections, in order: `Summary`, `Files`, `Specification`, `Non-goals`, `
 ### 8.2 Lifecycle
 
 1. **Draft.** The architecture document marks the target statements **New** with `State: new (RFC-NNNN)`, and the RFC specifies the change.
-2. **Tests.** An agent session that has not seen the implementation SHOULD write the RFC's tests from the Specification and the RFC, before the code. They are marked as expected failures (for example `it.fails`), so the test suite still passes.
+2. **Tests.** An agent session that has not seen the implementation SHOULD write the RFC's tests from the Specification and the RFC, before the code. They are marked as expected failures (for example `it.fails`), so the test suite still passes. `check-docs.mjs` allows the marker, and `check-results.mjs` does not for a current statement, so such a commit is not releasable. The one exception is a test that reproduces a Finding not marked *History.*, whose row names the statement, and that cites it on the line before: `// RXF11`. It stays marked until the Finding is fixed, when `it.fails` turns red, or for good when the author accepts it. Its statement is a known failure: it does not count as verified, the verification record lists it (§11.2), and a release may still happen.
 3. **Implementation.** The agent follows the RFC. It removes the expected-failure markers and does not change what a test asserts. A contradiction with reality, including a test that turns out to be wrong, is corrected in the RFC, and in the architecture document if needed, **before** the code is committed (discovery rule). The architecture document then drops the markers, names the test files, and updates `verified`. The RFC gets `status: auditing` with `commits`.
-4. **Audit.** An agent that did not write the code runs a falsification audit (§6.3) of every statement the RFC adds or changes. Each counterexample is a Finding of the architecture document.
+4. **Audit.** An agent that did not write the code runs a falsification audit (§6.3) of every statement the RFC adds or changes, and a scenario audit of every scenario it adds or changes. Each counterexample is a Finding of the architecture document.
 5. **Amendment.** An open finding of the audit is fixed in the same RFC, edited in place. Its Summary names the finding, and its Specification, `changes`, Tests, Steps and Critique change to cover the fix. The fix goes through steps 2 and 3 like the rest of the RFC: its tests are written first, its code is committed on its own, and its commits are added to `commits`. The statements it adds or changes are audited again (step 4).
 6. **Implemented.** When no finding of the RFC's audits is open, or the author accepts each one that is, the RFC gets `status: implemented` and `audit`, the Verification entries of its audits. An accepted finding keeps its row, with its state saying it is accepted. From now on the RFC is **frozen**: its content is never edited again. A change of layout (§3) MAY
    move it, and then rewrites only its relative links and the paths that name moved documents, in its
@@ -519,11 +533,11 @@ checks out the full history.
 5. RFCs: file name against `number`, required sections and critique paragraphs unless `sections: legacy`, each item of `changes` naming a defined statement and a kind, `commits` present and in the history of `HEAD` when `auditing` or `implemented`, each item of `audit` a defined Verification entry, `audit` present when `implemented` and numbered from `audit-from` on, every RFC listed in the `rfcs/README.md` of its directory, and, as a warning, an RFC number used twice;
 6. links: every relative link and `click` target resolves to a file, and every `#anchor` to a heading;
 7. references from code: when `sources` is set, every ID and statement named in a tracked source file is defined, and no named statement is removed (§6.4);
-8. diagrams: each `mermaid` block declares a Mermaid diagram type and closes its blocks, and none stands in a Specification; `docs/README.md` has a `## System` diagram and each architecture index one in its `Overview`; every current statement at a level of `scenario-levels` is named by a scenario, and, as a warning, `scenario-levels` not set (§5.4);
+8. diagrams: each `mermaid` block declares a Mermaid diagram type and closes its blocks, and none stands in a Specification; `docs/README.md` has a `## System` diagram and each architecture index one in its `Overview`; every current statement at a level of `scenario-levels` is named by a scenario (§5.4);
 9. terms: each term of the glossary is defined once (§5.5);
 10. review: as a warning, the items of a document changed since its `reviewed` commit (§5.6);
 11. map: as warnings, a document no chain of `click` links reaches from `docs/README.md`, a document missing from the `Overview` of its directory, and two documents joined by a scenario with no edge between them on a diagram that maps them; `docs/MAP.md`, when it exists, what `map.mjs` writes (§5.4, §5.7);
-12. views: as warnings, `## Placement` or `## Verification` missing or empty in `docs/README.md` (§5.4).
+12. views: as warnings, `## Placement` or `## Verification` missing or empty in `docs/README.md`, and a level of `levels` that `## Verification` does not name (§5.4).
 
 A document with `conforms: false` is checked only for front matter and links, and is reported as a
 warning until it is restructured.
@@ -531,13 +545,15 @@ warning until it is restructured.
 `check-results.mjs` runs as `node docs/tools/check-results.mjs docs <level>=<report.xml> … [--defer <level>]`
 after the tests, with the JUnit XML reports they produced. It checks, and exits non-zero on any error:
 
-1. every current statement that names test files has, for each of its levels, a passing test whose title carries its ID in a report of that level, and no failing one;
+1. every current statement that names test files has, for each of its levels, a passing test whose title carries its ID in a report of that level, no failing one, and none marked as expected to fail in those files, unless it cites a Finding that names the statement (§8.2). This is a search of the text and is best effort;
 2. every statement ID in a test title is defined and not removed;
-3. every scenario has, for each level it owes (§5.4), a passing test whose title carries its ID in a report of that level, and no failing one;
-4. every scenario ID in a test title is defined, and no title carries the ID of a use case;
+3. every scenario has, for each level it requires (§5.4), a passing test whose title carries its ID and a statement it names at that level, in a report of that level, and no failing one;
+4. every scenario ID in a test title is defined, and no title carries the ID of a defined use case;
 5. every report is labeled with a declared level.
 
-It warns about a test that carries the ID of an `unverified` statement. It ignores the statements of a
+It warns about a test that carries the ID of an `unverified` statement, and about a title with a word
+shaped like a use case ID that is not defined, such as `XJ45`. It treats a test whose `status` is
+`notrun` as skipped, and reads no outcome from captured output. It ignores the statements of a
 document with `conforms: false`.
 
 `check-release.mjs` runs as `node docs/tools/check-release.mjs docs [--plan release.json]`. It finds
@@ -562,9 +578,9 @@ JUnit XML, writes the verification record (§11.2), and exits non-zero unless ev
 - **From 3.0 to 3.1:** no document changes. Agents ask the author instead of writing questions into documents (§2), and commit only with the author's approval (§8.3).
 - **From 3.1 to 3.2:** no document changes. A repository with several projects MAY split its documents per project (§3); moving a frozen RFC rewrites only its links and paths (§8.2).
 - **From 3.2 to 3.3:** an RFC whose code is committed is `auditing` until its falsification audit finds nothing open; the audit's findings are fixed by amending the same RFC, and the RFC is then `implemented` with `audit` (§8.2). Set `audit-from` in `docs/README.md` to the number of the first RFC not yet implemented. An RFC implemented before it keeps its text. Until `audit-from` is set, the checker warns.
-- **From 3.x to 4.0:** draw the system diagram under `## System` in `docs/README.md`, and one in the `Overview` of each architecture index. Move any `mermaid` block out of a Specification into the Design. Use cases (`J`) are a new category of IDs, so a token such as `GJ1` with a declared prefix is now an ID: rename a mention that means something else. Draw the scenarios of the components that users meet, then set `scenario-levels` in `docs/README.md`; until it is set, the checker warns (§5.4). Optionally, start a glossary (§5.5).
+- **From 3.x to 4.0:** draw the system diagram under `## System` in `docs/README.md`, and one in the `Overview` of each architecture index. Move any `mermaid` block out of a Specification into the Design. Use cases (`J`) are a new category of IDs, so a token such as `GJ1` with a declared prefix is now an ID: rename a mention that means something else. Draw the scenarios of the components that users meet, then set `scenario-levels` in `docs/README.md`; until it is set, the checker warns, and from 5.0 reports an error (§5.4). Optionally, start a glossary (§5.5).
 - **From 4.0 to 4.1:** no document changes. The checker warns until each document is on its map: add a `click` line for each documented node of the system diagram and of the `Overview` diagrams, and an edge for each pair of documents a scenario joins (§5.4). Optionally, review the documents and approve them (§5.6), commit `docs/MAP.md` (§5.7), and move flows across documents under `## Flows` (§5.4).
-- **From 4.x to 5.0:** give the test that walks each scenario the scenario's ID in its title, and remove any use case ID from a title; until each scenario is covered at the levels it owes, `check-results.mjs` reports errors and no release is possible, so a project stays on its version until that is done (§5.4). Add `## Placement` and `## Verification` to `docs/README.md`, each a diagram or a sentence; until then, the checker warns (§5.4). The system diagram no longer has to link every document: optionally, move detail down and link it through the documents it links (§5.4).
+- **From 4.x to 5.0:** set `scenario-levels` in `docs/README.md`, `[]` when no level runs the system as users meet it. When `docs/MAP.md` is committed, regenerate it. Give the test that walks each scenario the scenario's ID in its title, beside a statement the scenario names at that level, and remove any use case ID from a title; until each scenario is covered at the levels it requires, `check-results.mjs` reports errors and no release is possible, so a project stays on its version until that is done (§5.4). To see what is left before adopting, run the new checker on the project as it stands: `node <spec-workflow>/tools/check-results.mjs docs <level>=<report.xml> …`. Add `## Placement` and `## Verification` to `docs/README.md`, each a diagram or a sentence; until then, the checker warns (§5.4). The system diagram no longer has to link every document: optionally, move detail down and link it through the documents it links (§5.4).
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
 ## 11. Integration and release
@@ -591,15 +607,16 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
 
 ```json
 {
-  "schema": 1,
-  "workflow": "3.0.0",
+  "schema": 2,
+  "workflow": "5.0.0",
   "commit": "<full commit hash>",
   "created": "2026-09-28T17:30:00.000Z",
   "checks": { "spec_check": "passed", "build": "passed", "tests": "passed", "test_traceability": "passed", "release_impact": "passed" },
-  "statements": { "total": 41, "verified": 37, "unverified": ["DEP-3", "SEC-7"], "new": ["STO-9"], "without_scenario": [] },
+  "statements": { "total": 41, "verified": 37, "unverified": ["DEP-3", "SEC-7"], "new": ["STO-9"], "without_scenario": [], "known_failures": [{ "id": "SEC-7", "finding": "SF3" }] },
   "documents": { "total": 6, "reviewed": 5, "unreviewed": ["architecture/sign-in.md"] },
   "use_cases": { "total": 2, "verified": 1, "unverified": ["AJ2"], "new": ["AJ3"] },
-  "scenarios": { "total": 3, "verified": 2, "unverified": ["AJ2a"], "new": ["AJ3a"], "uncovered": { "e2e": ["AJ2a"] } },
+  "scenarios": { "total": 3, "verified": 2, "unverified": ["AJ2a"], "new": ["AJ3a"], "uncovered": { "e2e": [] } },
+  "scenario_levels": ["e2e"],
   "tests": {
     "total": 124, "passed": 124, "failed": 0, "skipped": 0, "carrying_ids": 98,
     "levels": { "unit": { "total": 101, "passed": 101, "failed": 0, "skipped": 0 }, "e2e": { "total": 23, "passed": 23, "failed": 0, "skipped": 0 } }
@@ -616,11 +633,14 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
   the statements not yet implemented.
 - `without_scenario` lists the current statements at a level of `scenario-levels` that no scenario
   names (§5.4).
+- `known_failures` lists the statements with a test marked as expected to fail that cites its Finding
+  (§8.2). They are in `unverified`.
 - `documents` counts the conforming architecture documents, and `reviewed` those reviewed with no
   item changed since (§5.6). `unreviewed` lists the others, by path from `docs/`.
 - `use_cases` and `scenarios` count the current use cases and scenarios of conforming documents
   (§5.4). `unverified` lists those not verified, `new` those not implemented, and `uncovered` the
-  scenarios not covered at a level they owe, for each level of `scenario-levels`.
+  scenarios not covered at a level they require, for each level of `scenario-levels`, which
+  `scenario_levels` repeats so that a reader of the record sees when a project narrows it.
 - `carrying_ids` counts the tests whose title carries at least one statement ID. `levels` counts the
   tests of each level.
 - `deferred` lists the levels the run deferred. `releasable` is true when every check passed and no
