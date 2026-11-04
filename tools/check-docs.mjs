@@ -1205,7 +1205,8 @@ function analyze (docsDirArg) {
   const levels = declaredLevels(docs, report)
   const statements = checkArchitecture(docs, { root, levels }, report)
   const { prefixes, definitions, useCases } = checkIds(docs, statements, report)
-  const withoutScenario = checkScenarioCoverage(statements, useCases, scenarioLevels(docs, levels, report), report)
+  const declaredScenarioLevels = scenarioLevels(docs, levels, report)
+  const withoutScenario = checkScenarioCoverage(statements, useCases, declaredScenarioLevels, report)
   for (const index of docs.filter(d => d.front?.type === 'docs-index')) { checkSystemDiagram(index, report); checkViews(index, report); checkGlossary(index, report) }
   const codes = declaredCodes(docs)
   checkSourceReferences(root, docsDir, sourcesOf(docs, root, report), { prefixes, definitions, statements, codes: codes.conforming }, report)
@@ -1219,7 +1220,7 @@ function analyze (docsDirArg) {
   checkMaps(docs, useCases, statements, report)
   checkMapFile(docs, docsDir, { statements, useCases }, report)
   const reviews = docs.filter(conforms).map(doc => checkReviewed(doc, report))
-  return { report, docs, statements, codes, useCases, withoutScenario, reviews, levels: levels ?? [] }
+  return { report, docs, statements, codes, useCases, withoutScenario, reviews, levels: levels ?? [], scenarioLevels: declaredScenarioLevels ?? [] }
 }
 
 const check = (docsDir) => analyze(docsDir).report

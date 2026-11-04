@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { record, passed } from './record.mjs'
-import { COMPONENT, edit, project, removeProjects } from './fixtures.mjs'
+import { docsIndex, COMPONENT, edit, project, removeProjects, withUseCases } from './fixtures.mjs'
 
 afterEach(removeProjects)
 
@@ -47,13 +47,21 @@ describe('record', () => {
       statements: { total: 2, verified: 1, unverified: ['SEC-3'], new: ['SEC-2'], without_scenario: [] },
       documents: { total: 2, reviewed: 0, unreviewed: ['architecture/store/README.md', 'architecture/store/secrets.md'] },
       use_cases: { total: 0, verified: 0, unverified: [], new: [] },
-      scenarios: { total: 0, verified: 0, unverified: [], new: [], uncovered: { unit: [], e2e: [] } },
+      scenarios: { total: 0, verified: 0, unverified: [], new: [], uncovered: { e2e: [] } },
       tests: { total: 3, passed: 2, failed: 0, skipped: 1, carrying_ids: 1, levels: { unit: { total: 3, passed: 2, failed: 0, skipped: 1 } } },
       packages: [{ name: 'secrets', version: '1.0.0', released: false }],
       deferred: [],
       releasable: true
     })
     assert.equal(passed(verification), true)
+  })
+
+  test('a scenario uncovered at a level it owes stops the release', () => {
+    const owing = { ...withUseCases(), 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1\nscenario-levels: [unit]') }
+    const uncovered = recordOf(recordedProject(['<testcase name="SEC-1: reads"/>'], owing))
+    assert.deepEqual([uncovered.checks.test_traceability, uncovered.scenarios.uncovered, uncovered.releasable, passed(uncovered)], ['failed', { unit: ['XJ1a'] }, false, false])
+    const covered = recordOf(recordedProject(['<testcase name="XJ1a, SEC-1: reads"/>'], owing))
+    assert.deepEqual([covered.checks.test_traceability, covered.scenarios.uncovered, covered.releasable, passed(covered)], ['passed', { unit: [] }, true, true])
   })
 
   test('a failed build, a failing test or a traceability error fails the record', () => {

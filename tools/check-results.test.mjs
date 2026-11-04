@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkResults, readTestCases, parseReport } from './check-results.mjs'
-import { COMPONENT, USE_CASES, edit, project, removeProjects, withUseCases } from './fixtures.mjs'
+import { COMPONENT, USE_CASES, docsIndex, edit, project, removeProjects, withUseCases } from './fixtures.mjs'
 
 afterEach(removeProjects)
 
@@ -71,14 +71,14 @@ describe('check-results', () => {
     assert.deepEqual(resultsByLevel(project(), { unit: junit(passed('SEC-1: reads')) }, ['nightly']), ['error: deferred level nightly is not declared in docs/README.md levels'])
   })
 
-  test('use cases and scenarios are verified when every current statement they name is, and scenarios uncovered at a level none passes', () => {
+  test('use cases and scenarios are verified when every current statement they name is', () => {
     const root = project(withUseCases())
     const path = join(root, 'unit.xml')
     writeFileSync(path, junit(passed('SEC-1: reads a missing secret')))
     const { report, useCases, scenarios } = checkResults(join(root, 'docs'), [{ level: 'unit', path }])
     assert.deepEqual(report.entries, [])
     assert.deepEqual(useCases, { total: 1, verified: 1, unverified: [], new: [] })
-    assert.deepEqual(scenarios, { total: 1, verified: 1, unverified: [], new: [], uncovered: { unit: [], e2e: ['XJ1a'] } })
+    assert.deepEqual(scenarios, { total: 1, verified: 1, unverified: [], new: [], uncovered: { e2e: [] } })
   })
 
   test('a use case naming an unverified statement is listed as unverified, without a warning', () => {
@@ -95,7 +95,61 @@ describe('check-results', () => {
     const path = join(root, 'unit.xml')
     writeFileSync(path, junit(passed('SEC-1: reads')))
     const { useCases, scenarios } = checkResults(join(root, 'docs'), [{ level: 'unit', path }])
-    assert.deepEqual([useCases, scenarios], [{ total: 0, verified: 0, unverified: [], new: ['XJ1'] }, { total: 0, verified: 0, unverified: [], new: ['XJ1a'], uncovered: { unit: [], e2e: [] } }])
+    assert.deepEqual([useCases, scenarios], [{ total: 0, verified: 0, unverified: [], new: ['XJ1'] }, { total: 0, verified: 0, unverified: [], new: ['XJ1a'], uncovered: { e2e: [] } }])
+  })
+
+  describe('scenario coverage', () => {
+    const atE2e = () => project(withUseCases(USE_CASES, BOTH_LEVELS))
+    const unit = junit(passed('SEC-1: reads'))
+    const scenariosOf = (root, e2e) => {
+      const paths = { unit: join(root, 'unit.xml'), e2e: join(root, 'e2e.xml') }
+      writeFileSync(paths.unit, unit)
+      writeFileSync(paths.e2e, e2e)
+      return checkResults(join(root, 'docs'), [{ level: 'unit', path: paths.unit }, { level: 'e2e', path: paths.e2e }]).scenarios
+    }
+
+    test('a test of the statements alone does not cover a scenario, however many pass', () => {
+      const e2e = junit(passed('SEC-1: reads for real'))
+      assert.deepEqual(resultsByLevel(atE2e(), { unit, e2e }), ['error: XJ1a has no passing e2e test carrying its ID'])
+      assert.deepEqual(scenariosOf(atE2e(), e2e).uncovered, { e2e: ['XJ1a'] })
+    })
+
+    test('a passing test of the level carrying the scenario covers it', () => {
+      const e2e = junit(passed('XJ1a, SEC-1: reads a missing secret'))
+      assert.deepEqual(resultsByLevel(atE2e(), { unit, e2e }), [])
+      assert.deepEqual(scenariosOf(atE2e(), e2e).uncovered, { e2e: [] })
+    })
+
+    test('a test of another level does not cover it', () => {
+      assert.deepEqual(resultsByLevel(atE2e(), { unit: junit(passed('XJ1a, SEC-1: reads')), e2e: junit(passed('SEC-1: reads for real')) }), ['error: XJ1a has no passing e2e test carrying its ID'])
+    })
+
+    test('a failing test carrying the scenario is an error, and leaves it uncovered', () => {
+      const e2e = junit(passed('XJ1a, SEC-1: reads'), failed('XJ1a: reads again'))
+      assert.deepEqual(resultsByLevel(atE2e(), { unit, e2e }), ["error: XJ1a: e2e test 'XJ1a: reads again' failed"])
+      assert.deepEqual(scenariosOf(atE2e(), e2e).uncovered, { e2e: ['XJ1a'] })
+    })
+
+    test('a deferred level is a warning', () => {
+      assert.deepEqual(resultsByLevel(atE2e(), { unit }, ['e2e']), ['warning: SEC-1: its e2e tests are deferred', 'warning: XJ1a: its e2e tests are deferred'])
+    })
+
+    test('a title naming a use case, or a scenario not defined, is an error', () => {
+      const e2e = (name) => junit(passed('XJ1a, SEC-1: reads'), passed(name))
+      assert.deepEqual(resultsByLevel(atE2e(), { unit, e2e: e2e('XJ1: reads') }), ["error: test 'XJ1: reads' carries the use case XJ1: a test carries the ID of a scenario"])
+      assert.deepEqual(resultsByLevel(atE2e(), { unit, e2e: e2e('XJ9z: reads') }), ["error: test 'XJ9z: reads' carries XJ9z, which is not defined"])
+    })
+
+    test('a scenario owes only the levels of scenario-levels at which it names a statement with tests', () => {
+      assert.deepEqual(results(project(withUseCases()), junit(passed('SEC-1: reads'))), [])
+      const unverified = edit(BOTH_LEVELS, '- Test: `src/secrets.test.ts`\n', '- Test: unverified\n')
+      assert.deepEqual(resultsByLevel(project(withUseCases(USE_CASES, unverified)), { unit: junit(), e2e: junit() }), [])
+    })
+
+    test('without scenario-levels nothing is owed', () => {
+      const root = project({ ...withUseCases(USE_CASES, BOTH_LEVELS), 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1') })
+      assert.deepEqual(resultsByLevel(root, { unit, e2e: junit(passed('SEC-1: reads for real')) }), [])
+    })
   })
 
   test('a report argument names its level', () => {
