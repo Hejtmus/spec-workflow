@@ -2,7 +2,8 @@ import { test, describe, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { approve, highlight, reviewPage, wordDiff } from './review.mjs'
 import { COMPONENT, edit, project, removeProjects, withUseCases } from './fixtures.mjs'
 
@@ -96,6 +97,13 @@ describe('review', () => {
     const { root } = committedProject()
     writeFileSync(join(root, 'docs/README.md'), edit(readFileSync(join(root, 'docs/README.md'), 'utf-8'), 'The unit and e2e tests run in the test process', 'The unit and e2e tests run against an emulator'))
     assert.ok(!reviewPage(join(root, 'docs')).includes('**Testing and release**'))
+  })
+
+  test('--since refuses what is not a commit', () => {
+    const { root, hash } = committedProject()
+    const run = (since) => spawnSync('node', [fileURLToPath(new URL('./review.mjs', import.meta.url)), join(root, 'docs'), '--since', since], { encoding: 'utf-8' })
+    assert.deepEqual([run('deadbeef').status, run('deadbeef').stderr], [2, 'deadbeef is not a commit\n'])
+    assert.equal(run(hash).status, 0)
   })
 
   test('a document without changes since its review is left out', () => {

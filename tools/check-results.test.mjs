@@ -199,6 +199,10 @@ describe('check-results', () => {
     }
   })
 
+  test('a commented-out marker is not a marked test', () => {
+    assert.deepEqual(results(project({ 'src/secrets.test.ts': "// it.fails('SEC-1: old', () => {})\nit('SEC-1: reads', () => {})\n" }), junit(passed('SEC-1: reads'))), [])
+  })
+
   test('a marked test may stay while it cites a finding it reproduces', () => {
     const report = junit(passed('SEC-1: reads'))
     const rows = '| XF7 | Reads too much (SEC-1). | open |\n| XF8 | A typo in a log. | open |\n| XF9 | Read too much (SEC-1). | *History.* Fixed in 2024. |'

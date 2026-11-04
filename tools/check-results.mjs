@@ -134,7 +134,8 @@ function findingsOf (docs) {
 }
 
 const opensAMarkedTest = (line) => EXPECTED_FAILURE.test(line) && /\(\s*$|^\s*@/.test(line)
-const isMarked = (lines, i) => EXPECTED_FAILURE.test(lines[i]) || opensAMarkedTest(lines[i - 1] ?? '')
+const isCommentedOut = (line) => /^\s*(?:\/\/|#|\*)/.test(line)
+const isMarked = (lines, i) => !isCommentedOut(lines[i]) && (EXPECTED_FAILURE.test(lines[i]) || opensAMarkedTest(lines[i - 1] ?? ''))
 
 /** The finding cited beside the test on line `i`, whose row names statement `id`. */
 function citedFinding (lines, i, id, findings) {

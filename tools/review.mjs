@@ -360,6 +360,7 @@ function main () {
   const options = parseArguments(process.argv.slice(2))
   if (options === null) { console.error(USAGE); process.exit(2) }
   if (!existsSync(options.docsDir)) { console.error(`${options.docsDir} does not exist`); process.exit(2) }
+  if (options.since !== null && !gitSucceeds(dirname(resolve(options.docsDir)), ['rev-parse', '--verify', `${options.since}^{commit}`])) { console.error(`${options.since} is not a commit`); process.exit(2) }
   if (options.approve !== null) {
     const { approved, errors } = approve(options.docsDir, options.approve)
     for (const line of approved) console.log(line)
