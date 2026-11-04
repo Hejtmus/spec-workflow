@@ -363,9 +363,9 @@ describe('check-docs', () => {
   })
 
   test('docs/README.md and each architecture index show the system in a diagram', () => {
-    const bare = '---\ntype: docs-index\nworkflow: 1.0.0\nlevels: [unit, e2e]\naudit-from: 1\nscenario-levels: [e2e]\n---\n\n# Docs\n\n[store](architecture/store/README.md), [rfcs](rfcs/README.md)\n'
+    const bare = '---\ntype: docs-index\nworkflow: 1.0.0\nlevels: [unit, e2e]\naudit-from: 1\nscenario-levels: [e2e]\n---\n\n# Docs\n\n## Placement\n\nNowhere.\n\n## Verification\n\nNone.\n\n## Links\n\n[store](architecture/store/README.md), [rfcs](rfcs/README.md)\n'
     assert.deepEqual(rules(project({ 'docs/README.md': bare })), ['diagram: docs/README.md has no ## System section with the system diagram (WORKFLOW §5.4)'])
-    assert.deepEqual(rules(project({ 'docs/README.md': edit(bare, '# Docs\n', '# Docs\n\n## System\n\nA store.\n\n## Documents\n') })), ['diagram: System has no diagram of the system (WORKFLOW §5.4)'])
+    assert.deepEqual(rules(project({ 'docs/README.md': edit(bare, '# Docs\n', '# Docs\n\n## System\n\nA store.\n') })), ['diagram: System has no diagram of the system (WORKFLOW §5.4)'])
     const index = INDEX.replace(/\n```mermaid\nflowchart LR\n[\s\S]*?```\n/, '')
     assert.deepEqual(rules(project({ 'docs/architecture/store/README.md': index })), ['diagram: Overview has no diagram of the system (WORKFLOW §5.4)'])
   })
@@ -388,6 +388,12 @@ describe('check-docs', () => {
     assert.deepEqual(rules(root), [])
   })
 
+  test('the worked example of the index of a library conforms', () => {
+    const example = readFileSync(fileURLToPath(new URL('../templates/example-docs-README.md', import.meta.url)), 'utf-8')
+    const atFixtures = example.replace('workflow: 5.0.0', 'workflow: 1.0.0').replaceAll('architecture/ring.md', 'architecture/store/README.md')
+    assert.deepEqual(rules(project({ 'docs/README.md': atFixtures })), [])
+  })
+
   test('the diagrams of the templates hold no <placeholder>, which Mermaid cannot parse', () => {
     const templates = fileURLToPath(new URL('../templates/', import.meta.url))
     const placeholders = readdirSync(templates).flatMap(name => [...readFileSync(join(templates, name), 'utf-8').replaceAll('<Project>', 'Project').matchAll(/```mermaid\n([\s\S]*?)```/g)]
@@ -405,6 +411,39 @@ describe('check-docs', () => {
     assert.deepEqual(rules(project({ 'docs/README.md': edit(docsIndex(), 'click store "architecture/store/README.md"', 'click store href "https://example.com" _blank') })), [])
   })
 
+  test('docs/README.md says where each built thing runs and how a change is verified, or a warning says so', () => {
+    const placement = "## Placement\n\nLinked into the caller's process; owns nothing.\n\n"
+    const verification = '## Verification\n\nUnit tests run in the test process on every push.\n\n'
+    const warnings = (text) => run(project({ 'docs/README.md': text })).filter(e => e.rule === 'views').map(e => `${e.level}: ${e.message}`)
+    assert.deepEqual(warnings(docsIndex()), [])
+    assert.deepEqual(warnings(edit(docsIndex(), placement, '')), ['warning: docs/README.md does not say where each built thing runs: add ## Placement, a diagram or a sentence (WORKFLOW §5.4)'])
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Verification\n\n<!-- to do -->\n\n')), ['warning: docs/README.md does not say how a change is verified: add ## Verification, a diagram or a sentence (WORKFLOW §5.4)'])
+    assert.deepEqual(warnings(edit(docsIndex(), placement, '## Placement\n\n```mermaid\nflowchart TB\n  subgraph host [A server]\n    app[The app]\n  end\n```\n\n')), [])
+  })
+
+  test('a document reached through the diagrams of a linked document is on the map, and one no chain reaches is not', () => {
+    const roleOf = (text) => edit(COMPONENT.replace('title: Secrets', 'title: Group').replace(/prefix: \w+/, 'prefix: G').replace(/codes: \[[^\]]*\]/, 'codes: [GRP]'), '### Role\n', `### Role\n${text}`)
+    const lower = COMPONENT.replace(/prefix: \w+/, 'prefix: L').replace(/codes: \[[^\]]*\]/, 'codes: [LOW]').replaceAll('SEC-', 'LOW-').replaceAll('SD', 'LD')
+    const links = '[store](architecture/store/README.md), [rfcs](rfcs/README.md), [group](architecture/group.md), [lower](architecture/lower.md)'
+    const index = edit(docsIndex(DEFAULT_KEYS, links), '  click store "architecture/store/README.md"', '  click store "architecture/store/README.md"\n  click app "architecture/group.md"')
+    const chained = project({ 'docs/README.md': index, 'docs/architecture/group.md': roleOf('\n```mermaid\nflowchart LR\n  low[Lower]\n  click low "lower.md"\n```\n'), 'docs/architecture/lower.md': lower })
+    assert.deepEqual(mapWarnings(chained), [])
+    const broken = project({ 'docs/README.md': index, 'docs/architecture/group.md': roleOf(''), 'docs/architecture/lower.md': lower })
+    assert.deepEqual(mapWarnings(broken), ['architecture/lower.md is not on the map: no chain of click links from docs/README.md reaches it (WORKFLOW §5.4)'])
+  })
+
+  test('two documents a scenario joins are joined on a diagram through the nodes that lead to them', () => {
+    const group = edit(COMPONENT.replace(/prefix: \w+/, 'prefix: G').replace(/codes: \[[^\]]*\]/, 'codes: [GRP]').replaceAll('SEC-', 'GRP-').replaceAll('SD', 'GD').replace('title: Secrets', 'title: Group'), '### Role\n', '### Role\n\n```mermaid\nflowchart LR\n  down[Down]\n  click down "backend.md"\n```\n')
+    const backend = BACKEND.replace('title: Backend', 'title: Backend\nprefix: K')
+    const system = (edge) => edit(docsIndex(DEFAULT_KEYS, '[store](architecture/store/README.md), [rfcs](rfcs/README.md), [g](architecture/group.md), [b](architecture/backend.md)'), '  click store "architecture/store/README.md"', `  click store "architecture/store/README.md"\n  group[Group]${edge}\n  click group "architecture/group.md"`)
+    const files = (edge) => {
+      const { 'docs/architecture/store/backend.md': moved, ...store } = storeOf('  secrets[Secrets]')
+      return { ...store, [INDEX_PATH]: withUseCases()[INDEX_PATH], 'docs/README.md': system(edge), 'docs/architecture/group.md': group, 'docs/architecture/backend.md': backend }
+    }
+    assert.deepEqual(mapWarnings(project(files('\n  store --> group'))), [])
+    assert.deepEqual(mapWarnings(project(files(''))), ['scenario XJ1a joins architecture/backend.md and architecture/store/secrets.md, and the system diagram has no edge between group and store'])
+  })
+
   test('the system diagram links every top-level document and index, and an Overview every document of its directory, or a warning says so', () => {
     assert.deepEqual(mapWarnings(project()), [])
     const unlinked = project({
@@ -412,7 +451,7 @@ describe('check-docs', () => {
       [INDEX_PATH]: edit(INDEX, '  click store "secrets.md"\n', '')
     })
     assert.deepEqual(mapWarnings(unlinked), [
-      'architecture/store/README.md is not on the system diagram: no node links to it (WORKFLOW §5.4)',
+      'architecture/store/README.md is not on the map: no chain of click links from docs/README.md reaches it (WORKFLOW §5.4)',
       'secrets.md is not on the Overview diagram: no node links to it (WORKFLOW §5.4)'
     ])
   })

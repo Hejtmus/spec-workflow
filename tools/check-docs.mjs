@@ -459,12 +459,23 @@ const diagramsIn = (doc, heading) => {
   return doc.diagrams.filter(d => d.start >= start && d.start < end)
 }
 
+const VIEWS = { Placement: 'where each built thing runs', Verification: 'how a change is verified' }
+
 /** docs/README.md shows the system under `## System`, and each architecture index in its `Overview` (WORKFLOW §5.4). */
 function checkSystemDiagram (doc, report) {
   const [level, name] = doc.front.type === 'docs-index' ? [2, 'System'] : [3, 'Overview']
   const section = doc.headings.find(h => h.level === level && h.text === name)
   if (section === undefined && doc.front.type === 'docs-index') return report.error(doc.path, 1, 'diagram', 'docs/README.md has no ## System section with the system diagram (WORKFLOW §5.4)')
   if (section !== undefined && diagramsIn(doc, section).length === 0) report.error(doc.path, section.line + 1, 'diagram', `${name} has no diagram of the system (WORKFLOW §5.4)`)
+}
+
+/** docs/README.md says where each built thing runs and how a change is verified, in a diagram or a sentence (WORKFLOW §5.4). */
+function checkViews (doc, report) {
+  for (const name of ['Placement', 'Verification']) {
+    const section = sectionOf(doc, 2, name)
+    const said = section !== undefined && (diagramsIn(doc, section).length > 0 || sectionLines(doc, section).lines.join('\n').replace(/<!--[\s\S]*?-->/g, '').trim() !== '')
+    if (!said) report.warning(doc.path, section === undefined ? 1 : section.line + 1, 'views', `docs/README.md does not say ${VIEWS[name]}: add ## ${name}, a diagram or a sentence (WORKFLOW §5.4)`)
+  }
 }
 
 /** Each term of the `## Glossary` of docs/README.md is defined once (WORKFLOW §5.5). */
@@ -544,19 +555,47 @@ function areJoined (flowchart, a, b) {
 
 const sectionOf = (doc, level, name) => doc.headings.find(h => h.level === level && h.text === name)
 
-/** The diagrams that map documents (WORKFLOW §5.4): the system diagram, and each index's Overview, with the documents each links. */
-function mapsOf (docs) {
-  const topLevel = docs.filter(d => conforms(d) && (d.front.type === 'architecture-index' || d.index === undefined))
-  const system = docs.filter(d => d.front?.type === 'docs-index').map(doc => ({ doc, name: 'system', heading: sectionOf(doc, 2, 'System'), members: topLevel }))
-  const overviews = docs.filter(d => d.front?.type === 'architecture-index' && conforms(d))
-    .map(doc => ({ doc, name: 'Overview', heading: sectionOf(doc, 3, 'Overview'), members: docs.filter(d => d.index === doc && conforms(d)) }))
-  return [...system, ...overviews].filter(map => map.heading !== undefined).map(map => ({ ...map, diagrams: diagramsIn(map.doc, map.heading) })).filter(map => map.diagrams.length > 0)
+/** The paths of the documents reached from `start` through the `click` links of their diagrams, `start` included. */
+function reachedFrom (start, docs) {
+  const reached = new Set()
+  const pending = [start]
+  while (pending.length > 0) {
+    const path = pending.pop()
+    const doc = docs.find(d => d.path === path)
+    if (doc === undefined || reached.has(path)) continue
+    reached.add(path)
+    pending.push(...doc.diagrams.flatMap(d => clicksOf(doc, d)).map(click => click.path).filter(Boolean))
+  }
+  return reached
 }
 
-function checkMapMembers (map, report) {
+/** The diagrams that map documents (WORKFLOW §5.4): the system diagram, each index's Overview, and each Role that links documents. */
+function mapsOf (docs) {
+  const system = docs.filter(d => d.front?.type === 'docs-index').map(doc => ({ doc, name: 'system', heading: sectionOf(doc, 2, 'System') }))
+  const overviews = docs.filter(d => d.front?.type === 'architecture-index' && conforms(d)).map(doc => ({ doc, name: 'Overview', heading: sectionOf(doc, 3, 'Overview') }))
+  const roles = docs.filter(d => d.front?.type === 'architecture' && conforms(d)).map(doc => ({ doc, name: 'Role', heading: sectionOf(doc, 3, 'Role') }))
+  return [...system, ...overviews, ...roles].filter(map => map.heading !== undefined)
+    .map(map => ({ ...map, diagrams: diagramsIn(map.doc, map.heading).filter(d => map.name !== 'Role' || clicksOf(map.doc, d).length > 0) }))
+    .filter(map => map.diagrams.length > 0)
+}
+
+/** Every top-level document and index is reached from docs/README.md (WORKFLOW §5.4). */
+function checkReached (docs, report) {
+  const members = docs.filter(d => conforms(d) && (d.front.type === 'architecture-index' || d.index === undefined))
+  for (const index of docs.filter(d => d.front?.type === 'docs-index')) {
+    const reached = reachedFrom(index.path, docs)
+    const at = sectionOf(index, 2, 'System')
+    for (const member of members.filter(m => !reached.has(m.path))) {
+      report.warning(index.path, (at?.line ?? 0) + 1, 'map', `${relative(dirname(index.path), member.path)} is not on the map: no chain of click links from docs/README.md reaches it (WORKFLOW §5.4)`)
+    }
+  }
+}
+
+/** Every document of a directory is on the Overview of its index (WORKFLOW §5.4). */
+function checkOverviewMembers (map, docs, report) {
   const linked = new Set(map.diagrams.flatMap(d => clicksOf(map.doc, d)).map(click => click.path))
-  for (const member of map.members.filter(m => !linked.has(m.path))) {
-    report.warning(map.doc.path, map.heading.line + 1, 'map', `${relative(dirname(map.doc.path), member.path)} is not on the ${map.name} diagram: no node links to it (WORKFLOW §5.4)`)
+  for (const member of docs.filter(d => d.index === map.doc && conforms(d) && !linked.has(d.path))) {
+    report.warning(map.doc.path, map.heading.line + 1, 'map', `${relative(dirname(map.doc.path), member.path)} is not on the Overview diagram: no node links to it (WORKFLOW §5.4)`)
   }
 }
 
@@ -570,9 +609,10 @@ function scenarioSpans (useCases, statements) {
 
 const pairsOf = (list) => list.flatMap((a, i) => list.slice(i + 1).map(b => [a, b]))
 
-function checkMapEdges (map, diagram, spans, report) {
-  const clicks = clicksOf(map.doc, diagram)
-  const nodeOf = (doc) => (clicks.find(c => c.path === doc.path) ?? clicks.find(c => c.path === doc.index?.path))?.node
+function checkMapEdges (map, diagram, spans, docs, report) {
+  const clicks = clicksOf(map.doc, diagram).filter(c => c.path !== null)
+  const leadsTo = (click, doc) => reachedFrom(click.path, docs).has(doc.path)
+  const nodeOf = (doc) => (clicks.find(c => c.path === doc.path) ?? clicks.find(c => c.path === doc.index?.path) ?? clicks.find(c => leadsTo(c, doc)))?.node
   const flowchart = flowchartOf(map.doc, diagram)
   const reported = new Set()
   for (const { id, docs } of spans) {
@@ -592,9 +632,10 @@ const isFlowchart = (doc, diagram) => ['flowchart', 'graph'].includes(firstWord(
 /** Every document is on its map, and two documents a scenario joins are joined on it (WORKFLOW §5.4). */
 function checkMaps (docs, useCases, statements, report) {
   const spans = scenarioSpans(useCases, statements)
+  checkReached(docs, report)
   for (const map of mapsOf(docs)) {
-    checkMapMembers(map, report)
-    for (const diagram of map.diagrams.filter(d => isFlowchart(map.doc, d))) checkMapEdges(map, diagram, spans, report)
+    if (map.name === 'Overview') checkOverviewMembers(map, docs, report)
+    for (const diagram of map.diagrams.filter(d => isFlowchart(map.doc, d))) checkMapEdges(map, diagram, spans, docs, report)
   }
 }
 
@@ -1165,7 +1206,7 @@ function analyze (docsDirArg) {
   const statements = checkArchitecture(docs, { root, levels }, report)
   const { prefixes, definitions, useCases } = checkIds(docs, statements, report)
   const withoutScenario = checkScenarioCoverage(statements, useCases, scenarioLevels(docs, levels, report), report)
-  for (const index of docs.filter(d => d.front?.type === 'docs-index')) { checkSystemDiagram(index, report); checkGlossary(index, report) }
+  for (const index of docs.filter(d => d.front?.type === 'docs-index')) { checkSystemDiagram(index, report); checkViews(index, report); checkGlossary(index, report) }
   const codes = declaredCodes(docs)
   checkSourceReferences(root, docsDir, sourcesOf(docs, root, report), { prefixes, definitions, statements, codes: codes.conforming }, report)
   const rfcContext = { statements, definitions, auditFrom: auditFrom(docs, report) }

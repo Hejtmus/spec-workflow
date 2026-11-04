@@ -81,6 +81,7 @@ function nextSteps (update, previous) {
     'List the source directories in docs/README.md, for example `sources: [src]`, so references from code are checked (WORKFLOW §6.4).',
     'Declare the test levels in docs/README.md (`levels: [unit, integration, e2e]`), and give every statement a `- Level:` line (WORKFLOW §6.2).',
     'Replace the placeholder system diagram under ## System in docs/README.md, link each document from it with `click`, and set scenario-levels to the levels that run the system as users meet it (WORKFLOW §5.4).',
+    'Say where each built thing runs under ## Placement in docs/README.md, and how a change is verified under ## Verification: a diagram, or a sentence when there is nothing to draw (WORKFLOW §5.4).',
     'Review the documents with node docs/tools/review.mjs docs, and record each review with --approve (WORKFLOW §5.6).',
     'Give existing documents front matter; mark old ones `conforms: false` or `sections: legacy`.',
     'Point the project\'s agent instructions (CLAUDE.md, AGENTS.md) at docs/WORKFLOW.md: see AGENTS.md in the Spec Workflow repository.'

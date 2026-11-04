@@ -212,7 +212,7 @@ function renderDocument (review, context) {
 
 const isAffecting = (review, context) => review.changes.length > 0 || [...context.useCases.values()].some(u => u.doc === review.doc && isScenario(u.id) && u.named.some(id => context.marks.statements.has(id)))
 
-/** The documents in the order of the system diagram, an index followed by its Overview, then the others by path. */
+/** The documents in the order of the system diagram, each followed by what its Overview or Role links, then the others by path. */
 function mapOrder (docs, index) {
   const ordered = []
   const visit = (doc, diagrams) => {
@@ -220,8 +220,8 @@ function mapOrder (docs, index) {
       const target = docs.find(d => d.path === click.path)
       if (target === undefined || ordered.includes(target)) continue
       ordered.push(target)
-      const overview = sectionOf(target, 3, 'Overview')
-      if (target.front.type === 'architecture-index' && overview !== undefined) visit(target, diagramsUnder(target, overview))
+      const map = sectionOf(target, 3, target.front.type === 'architecture-index' ? 'Overview' : 'Role')
+      if (map !== undefined) visit(target, diagramsUnder(target, map))
     }
   }
   const system = index === undefined ? undefined : sectionOf(index, 2, 'System')
