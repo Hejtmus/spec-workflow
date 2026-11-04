@@ -156,6 +156,10 @@ function reportUncitedMarker (statement, marker, report) {
   report.error(statement.doc.path, statement.line + 1, 'result', `${statement.id}: ${marker.file} marks a test carrying it as expected to fail, citing no finding that names it (WORKFLOW §8.2)`)
 }
 
+/** A test that passes at a wanted level means the level can move into the list (WORKFLOW §6.1). */
+function checkWanted (statement, cases, report) {
+  for (const level of statement.wanted.filter(l => passesAt(cases, l))) report.warning(statement.doc.path, statement.line + 1, 'result', `${statement.id}: a ${level} test passes, so ${level} can move from wanted into its levels`)
+}
 
 /** A scenario has, for each level it requires, a passing test of that level carrying its ID and a statement it names at that level, and no failing one (WORKFLOW §5.4). */
 function checkScenario (scenario, cases, required, isBound, deferred, report) {
@@ -207,6 +211,12 @@ const levelsRequired = (scenario, statements, scenarioLevels) => {
 }
 const isVerified = (statement, cases) => statement.levels.every(level => passesAt(cases, level)) && !cases.some(c => c.outcome === 'failed')
 
+/** A current statement against the levels that apply to it, required or wanted, when a test passes at fewer of them (WORKFLOW §11.2). */
+function levelGap (statement, cases) {
+  const applicable = [...statement.levels, ...statement.wanted]
+  return { id: statement.id, applied: applicable.filter(level => passesAt(cases, level)), missing: applicable.filter(level => !passesAt(cases, level)) }
+}
+
 /** Checks the `{ level, path }` reports of a run against the statements; `deferred` lists the levels the run did not run. */
 function checkResults (docsDir, reports, deferred = []) {
   const { docs, statements, codes, levels, useCases, scenarioLevels } = analyze(docsDir)
@@ -219,6 +229,7 @@ function checkResults (docsDir, reports, deferred = []) {
   const findings = findingsOf(docs)
   const markers = new Map(checked.map(s => [s.id, markersOf(s, dirname(resolve(docsDir)), findings)]))
   for (const statement of checked) for (const marker of markers.get(statement.id).filter(m => m.finding === undefined)) reportUncitedMarker(statement, marker, report)
+  for (const statement of checked) checkWanted(statement, byId.get(statement.id) ?? [], report)
   const knownFailures = [...markers.values()].flat().filter(m => m.finding !== undefined)
   const verified = new Set(checked.filter(s => isVerified(s, byId.get(s.id) ?? []) && !markers.get(s.id).length).map(s => s.id))
   const entries = [...useCases.values()]
@@ -234,7 +245,8 @@ function checkResults (docsDir, reports, deferred = []) {
     useCases: summarize(entries.filter(e => !isScenario(e)), statements, verified),
     scenarios: summarize(entries.filter(isScenario), statements, verified, { levels: scenarioLevels, byScenario, requiredBy, isBound })
   }
-  return { report, checked: checked.length, cases, verified, knownFailures: [...new Map(knownFailures.map(({ id, finding }) => [`${id} ${finding}`, { id, finding }])).values()], ...coverage, carrying: new Set([...byId.values()].flat()).size }
+  const levelGaps = [...statements.values()].filter(s => s.state === 'current').map(s => levelGap(s, byId.get(s.id) ?? [])).filter(gap => gap.missing.length > 0)
+  return { report, checked: checked.length, cases, verified, levelGaps, knownFailures: [...new Map(knownFailures.map(({ id, finding }) => [`${id} ${finding}`, { id, finding }])).values()], ...coverage, carrying: new Set([...byId.values()].flat()).size }
 }
 
 /** `<level>=<path>` as `{ level, path }`; `null` without a level. */

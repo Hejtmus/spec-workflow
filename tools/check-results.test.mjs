@@ -222,6 +222,11 @@ describe('check-results', () => {
     assert.deepEqual(results(root, junit(passed('SEC-1: reads'))), [])
   })
 
+  test('a passing test at a wanted level says the level can move into the list', () => {
+    const wanted = edit(COMPONENT, '- Level: unit', '- Level: unit (wanted e2e: no run reaches the target yet)')
+    assert.deepEqual(resultsByLevel(project({ 'docs/architecture/store/secrets.md': wanted }), { unit: junit(passed('SEC-1: reads')), e2e: junit(passed('SEC-1: reads')) }), ['warning: SEC-1: a e2e test passes, so e2e can move from wanted into its levels'])
+  })
+
   test('a report argument names its level', () => {
     assert.deepEqual(parseReport('e2e=reports/e2e.xml'), { level: 'e2e', path: 'reports/e2e.xml' })
     assert.equal(parseReport('reports/e2e.xml'), null)

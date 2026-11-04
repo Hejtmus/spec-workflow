@@ -367,15 +367,21 @@ function checkTestFiles (doc, statement, testLine, root, report) {
   }
 }
 
-/** The levels of a `- Level:` line (WORKFLOW §6.1), each one declared in docs/README.md. */
+const WANTED_LEVELS = /^(.*?)\s*\(wanted ([^:)]+): [^)]+\)$/
+const levelNames = (text) => text.split(',').map(name => name.trim())
+
+/** The required and wanted levels of a `- Level:` line (WORKFLOW §6.1), each one declared in docs/README.md. */
 function checkLevelLine (doc, heading, id, level, declared, report) {
-  if (level === undefined || level.value === '') { report.error(doc.path, heading.line + 1, 'statement', `${id} has no '- Level:' line`); return [] }
-  const levels = level.value.split(',').map(name => name.trim())
-  for (const name of levels) {
+  if (level === undefined || level.value === '') { report.error(doc.path, heading.line + 1, 'statement', `${id} has no '- Level:' line`); return { levels: [], wanted: [] } }
+  const match = WANTED_LEVELS.exec(level.value)
+  const levels = levelNames(match?.[1] ?? level.value)
+  const wanted = match === null ? [] : levelNames(match[2])
+  for (const name of wanted.filter(w => levels.includes(w))) report.error(doc.path, level.line + 1, 'statement', `${id}: level ${name} is both required and wanted`)
+  for (const name of [...levels, ...wanted]) {
     if (!LEVEL_NAME.test(name)) report.error(doc.path, level.line + 1, 'statement', `${id}: '${name}' is not a level name`)
     else if (declared !== null && !declared.includes(name)) report.error(doc.path, level.line + 1, 'statement', `${id}: level ${name} is not declared in docs/README.md levels`)
   }
-  return levels
+  return { levels, wanted }
 }
 
 function checkStatement (doc, heading, context, report) {
@@ -387,8 +393,8 @@ function checkStatement (doc, heading, context, report) {
   const { test, state, level } = statementFields(doc, heading)
   if (state !== undefined && !STATE_VALUE.test(state.value)) report.error(doc.path, state.line + 1, 'statement', `invalid State '${state.value}'`)
   if ((struckOpen !== undefined) !== (stateOf(state) === 'removed')) report.error(doc.path, heading.line + 1, 'statement', 'a removed statement is struck through, and only a removed one')
-  const statement = { id, title: match[4], doc, line: heading.line, state: stateOf(state), text: statementText(doc, heading), test: checkTestLine(doc, heading, id, test, state, report), levels: [] }
-  if (statement.state !== 'removed') statement.levels = checkLevelLine(doc, heading, id, level, context.levels, report)
+  const statement = { id, title: match[4], doc, line: heading.line, state: stateOf(state), text: statementText(doc, heading), test: checkTestLine(doc, heading, id, test, state, report), levels: [], wanted: [] }
+  if (statement.state !== 'removed') Object.assign(statement, checkLevelLine(doc, heading, id, level, context.levels, report))
   if (statement.test?.kind === 'files' && statement.state !== 'removed') checkTestFiles(doc, statement, test.line, context.root, report)
   return statement
 }
@@ -459,7 +465,7 @@ const diagramsIn = (doc, heading) => {
   return doc.diagrams.filter(d => d.start >= start && d.start < end)
 }
 
-const VIEWS = { Placement: 'where each artifact runs', Verification: 'what each test level runs against' }
+const VIEWS = { Placement: 'where each artifact runs', 'Testing and release': 'what each test level runs against' }
 
 /** docs/README.md shows the system under `## System`, and each architecture index in its `Overview` (WORKFLOW §5.4). */
 function checkSystemDiagram (doc, report) {
@@ -473,20 +479,20 @@ const saysSomething = (doc, section) => section !== undefined && (diagramsIn(doc
 
 /** docs/README.md says where each artifact runs and what each test level runs against, in a diagram or a sentence (WORKFLOW §5.4). */
 function checkViews (doc, report) {
-  for (const name of ['Placement', 'Verification']) {
+  for (const name of Object.keys(VIEWS)) {
     const section = sectionOf(doc, 2, name)
     if (!saysSomething(doc, section)) report.warning(doc.path, section === undefined ? 1 : section.line + 1, 'views', `docs/README.md does not say ${VIEWS[name]}: add ## ${name}, a diagram or a sentence (WORKFLOW §5.4)`)
   }
-  const verification = sectionOf(doc, 2, 'Verification')
-  if (saysSomething(doc, verification)) checkLevelsNamed(doc, verification, report)
+  const testing = sectionOf(doc, 2, 'Testing and release')
+  if (saysSomething(doc, testing)) checkLevelsNamed(doc, testing, report)
 }
 
-/** `## Verification` names each level of `levels` (WORKFLOW §5.4). */
-function checkLevelsNamed (doc, verification, report) {
-  const { start, end } = sectionLines(doc, verification)
+/** `## Testing and release` names each level of `levels` (WORKFLOW §5.4). */
+function checkLevelsNamed (doc, testing, report) {
+  const { start, end } = sectionLines(doc, testing)
   const text = doc.raw.slice(start, end).join('\n').replace(/<!--[\s\S]*?-->/g, '')
   for (const level of (Array.isArray(doc.front.levels) ? doc.front.levels : []).map(String)) {
-    if (!new RegExp(`\\b${level}\\b`, 'i').test(text)) report.warning(doc.path, verification.line + 1, 'views', `## Verification does not name the ${level} level and what it runs against (WORKFLOW §5.4)`)
+    if (!new RegExp(`\\b${level}\\b`, 'i').test(text)) report.warning(doc.path, testing.line + 1, 'views', `## Testing and release does not name the ${level} level and what it runs against (WORKFLOW §5.4)`)
   }
 }
 
@@ -569,7 +575,7 @@ const sectionOf = (doc, level, name) => doc.headings.find(h => h.level === level
 
 /** The diagrams of a document that belong to the map (WORKFLOW §5.4). */
 function mapDiagramsOf (doc) {
-  const names = { 'docs-index': [2, ['System', 'Placement', 'Verification']], 'architecture-index': [3, ['Overview']], architecture: [3, ['Role']] }[doc.front?.type]
+  const names = { 'docs-index': [2, ['System', 'Placement', 'Testing and release']], 'architecture-index': [3, ['Overview']], architecture: [3, ['Role']] }[doc.front?.type]
   if (names === undefined) return []
   return names[1].map(name => sectionOf(doc, names[0], name)).filter(Boolean).flatMap(heading => diagramsIn(doc, heading))
 }
@@ -719,6 +725,22 @@ function statementTable (statements, useCases, link) {
   return rows.length === 0 ? ['None.', ''] : ['| Statement | Levels | Named by | Document |', '| :-- | :-- | :-- | :-- |', ...rows, '']
 }
 
+const hasLevelGap = (statement) => statement.state === 'current' && (statement.wanted.length > 0 || statement.test?.kind !== 'files')
+
+function levelCell (statement, level) {
+  if (statement.wanted.includes(level)) return 'wanted'
+  if (!statement.levels.includes(level)) return ''
+  return statement.test?.kind === 'files' ? 'required' : 'unverified'
+}
+
+/** The statements below the levels that apply to them, against every level of the project (WORKFLOW §5.7). */
+function levelTable (statements, levels, link) {
+  const rows = [...statements.values()].filter(hasLevelGap).sort((a, b) => compareIds(a.id, b.id)).map(s =>
+    `| ${tableCell(`${s.id} · ${s.title}`)} | ${levels.map(level => levelCell(s, level)).join(' | ')} | [${link(s.doc)}](${encodeURI(link(s.doc))}) |`)
+  if (rows.length === 0) return ['None.', '']
+  return [`| Statement | ${levels.join(' | ')} | Document |`, `| :-- | ${levels.map(() => ':--').join(' | ')} | :-- |`, ...rows, '']
+}
+
 /** Pairs of documents with the scenarios that join them, by path. */
 function joinedDocuments (spans) {
   const joined = new Map()
@@ -746,13 +768,14 @@ function collaborationDiagram (spans, link) {
 }
 
 /** docs/MAP.md, generated from the analysis of `docsDir` (WORKFLOW §5.7). */
-function renderMap ({ statements, useCases }, docsDir) {
+function renderMap ({ statements, useCases, levels }, docsDir) {
   const link = (doc) => relative(docsDir, doc.path).split(sep).join('/')
   return [
     '---', 'type: map', '---', '', '# Map', '',
     '<!-- Generated by node docs/tools/map.mjs docs. Do not edit: check-docs reports a stale map (WORKFLOW §5.7). -->', '',
     '## Use cases by actor', '', ...useCasesByActor(useCases, link),
     '## Statements', '', ...statementTable(statements, useCases, link),
+    '## Levels', '', ...levelTable(statements, levels, link),
     '## Collaboration', '', ...collaborationDiagram(scenarioSpans(useCases, statements), link)
   ].join('\n')
 }
@@ -1245,7 +1268,7 @@ function analyze (docsDirArg) {
   const cache = new Map()
   for (const doc of docs.filter(d => d.front?.type !== 'workflow')) checkLinks(doc, cache, report)
   checkMaps(docs, useCases, statements, report)
-  checkMapFile(docs, docsDir, { statements, useCases }, report)
+  checkMapFile(docs, docsDir, { statements, useCases, levels: levels ?? [] }, report)
   const reviews = docs.filter(conforms).map(doc => checkReviewed(doc, report))
   return { report, docs, statements, codes, useCases, withoutScenario, reviews, levels: levels ?? [], scenarioLevels: declaredScenarioLevels ?? [] }
 }

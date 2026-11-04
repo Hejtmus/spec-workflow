@@ -91,6 +91,14 @@ describe('check-docs', () => {
     assert.deepEqual(rules(noLevels), ["front-matter: missing key 'levels'", "front-matter: missing key 'scenario-levels'"])
   })
 
+  test('a level may be wanted, with a reason, and is then not required', () => {
+    const levelLine = (line) => ({ 'docs/architecture/store/secrets.md': edit(COMPONENT, '- Test: `src/secrets.test.ts`\n- Level: unit', `- Test: \`src/secrets.test.ts\`\n- Level: ${line}`) })
+    assert.deepEqual(rules(project(levelLine('unit (wanted e2e: no run reaches the target yet)'))), [])
+    assert.deepEqual(rules(project(levelLine('unit (wanted e2e)'))), ["statement: SEC-1: 'unit (wanted e2e)' is not a level name"])
+    assert.deepEqual(rules(project(levelLine('unit (wanted smoke: later)'))), ['statement: SEC-1: level smoke is not declared in docs/README.md levels'])
+    assert.deepEqual(rules(project(levelLine('unit (wanted unit: later)'))), ['statement: SEC-1: level unit is both required and wanted'])
+  })
+
   test("'none yet' is only for new statements", () => {
     const root = project({ 'docs/architecture/store/secrets.md': edit(COMPONENT, '- State: new (RFC-0001)\n', '') })
     assert.deepEqual(rules(root), ["statement: 'none yet' is only for a statement with State new", 'use-case: SEC-2 is verified at e2e, and no scenario names it'])
@@ -413,17 +421,17 @@ describe('check-docs', () => {
 
   test('docs/README.md says where each artifact runs and what each test level runs against, or a warning says so', () => {
     const placement = "## Placement\n\nLinked into the caller's process; owns nothing.\n\n"
-    const verification = '## Verification\n\nThe unit and e2e tests run in the test process on every push.\n\n'
+    const verification = '## Testing and release\n\nThe unit and e2e tests run in the test process on every push.\n\n'
     const warnings = (text) => run(project({ 'docs/README.md': text })).filter(e => e.rule === 'views').map(e => `${e.level}: ${e.message}`)
     const place = 'warning: docs/README.md does not say where each artifact runs: add ## Placement, a diagram or a sentence (WORKFLOW §5.4)'
-    const noLevels = ['unit', 'e2e'].map(level => `warning: ## Verification does not name the ${level} level and what it runs against (WORKFLOW §5.4)`)
+    const noLevels = ['unit', 'e2e'].map(level => `warning: ## Testing and release does not name the ${level} level and what it runs against (WORKFLOW §5.4)`)
     assert.deepEqual(warnings(docsIndex()), [])
     assert.deepEqual(warnings(edit(docsIndex(), placement, '')), [place])
-    assert.deepEqual(warnings(edit(docsIndex(), verification, '')), ['warning: docs/README.md does not say what each test level runs against: add ## Verification, a diagram or a sentence (WORKFLOW §5.4)'])
-    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Verification\n\n<!-- to do -->\n\n')), ['warning: docs/README.md does not say what each test level runs against: add ## Verification, a diagram or a sentence (WORKFLOW §5.4)'])
-    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Verification\n\nAll tests are skipped.\n\n')), noLevels)
-    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Verification\n\n<!-- unit e2e -->\nAll tests are skipped.\n\n')), noLevels)
-    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Verification\n\n```mermaid\nflowchart LR\n  a[unit] --> b[e2e]\n```\n\n')), [])
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '')), ['warning: docs/README.md does not say what each test level runs against: add ## Testing and release, a diagram or a sentence (WORKFLOW §5.4)'])
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Testing and release\n\n<!-- to do -->\n\n')), ['warning: docs/README.md does not say what each test level runs against: add ## Testing and release, a diagram or a sentence (WORKFLOW §5.4)'])
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Testing and release\n\nAll tests are skipped.\n\n')), noLevels)
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Testing and release\n\n<!-- unit e2e -->\nAll tests are skipped.\n\n')), noLevels)
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Testing and release\n\n```mermaid\nflowchart LR\n  a[unit] --> b[e2e]\n```\n\n')), [])
     assert.deepEqual(warnings(edit(docsIndex(), placement, '## Placement\n\n```mermaid\nflowchart TB\n  subgraph host [A server]\n    app[The app]\n  end\n```\n\n')), [])
   })
 

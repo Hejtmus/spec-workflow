@@ -65,7 +65,7 @@ list. Nothing existing is overwritten. Then:
 5. Add the block from [`AGENTS.md`](AGENTS.md) to your agents' instructions.
 6. Draw the system under `## System` in `docs/README.md`, linking each document or group of documents
    with `click`, where each artifact runs under `## Placement`, and what each test level runs against and
-   what stops a release under `## Verification`
+   what stops a release under `## Testing and release`
    (`docs/templates/example-docs-README.md` shows them for a library), then write your first architecture document from `docs/templates/architecture.md`; `docs/templates/example-architecture.md` shows one
    with its use cases and scenarios.
 

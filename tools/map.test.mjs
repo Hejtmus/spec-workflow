@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { check } from './check-docs.mjs'
-import { BACKEND, project, removeProjects, withScenarioBody, withUseCases } from './fixtures.mjs'
+import { BACKEND, COMPONENT, USE_CASES, edit, project, removeProjects, withScenarioBody, withUseCases } from './fixtures.mjs'
 
 afterEach(removeProjects)
 
@@ -44,12 +44,27 @@ ${fence}
 | SEC-1 · Absence is only NOT_FOUND | unit | XJ1a | [architecture/store/secrets.md](architecture/store/secrets.md) |
 | SEC-2 · Planned cleanup (new) | unit, e2e | — | [architecture/store/secrets.md](architecture/store/secrets.md) |
 
+## Levels
+
+None.
+
 ## Collaboration
 
 No scenario spans two documents.
 `
 
 describe('map', () => {
+  test('the levels table shows only the statements below the levels that apply to them', () => {
+    const lowered = withUseCases(USE_CASES, edit(COMPONENT, '- Level: unit', '- Level: unit (wanted e2e: no run reaches the target yet)'))
+    const root = project(lowered)
+    writeMap(root)
+    const [header, , row, ...rest] = readMap(root).split('## Levels\n\n')[1].split('\n\n')[0].split('\n')
+    assert.deepEqual(header.split('|').slice(1, 4).map(cell => cell.trim()), ['Statement', 'unit', 'e2e'])
+    assert.deepEqual(row.split('|').slice(2, 4).map(cell => cell.trim()), ['required', 'wanted'])
+    assert.match(row, /^\| SEC-1 · /)
+    assert.deepEqual(rest, [])
+  })
+
   test('map.mjs writes the use cases by actor, the statements with what names them, and the collaboration of documents, and check-docs accepts it', () => {
     const root = project(withUseCases())
     writeMap(root)

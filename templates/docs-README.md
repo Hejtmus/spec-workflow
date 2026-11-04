@@ -35,7 +35,7 @@ flowchart LR
 | :-- | :-- | :-- | :-- | :-- |
 | [`rfcs/`](rfcs/README.md) | — | — | implementation specifications, in implementation order | — |
 
-## Verification
+## Testing and release
 
 <!-- What each test level runs against, and what stops a release: a sentence or a small diagram, linking the document with the runs when they do not fit here (WORKFLOW §5.4). -->
 

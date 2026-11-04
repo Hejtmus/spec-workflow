@@ -33,7 +33,7 @@ the caller gives it the memory it works in, and it opens no file and starts no t
 | [`architecture/ring.md`](architecture/ring.md) | R | RING | the ring buffer | yes |
 | [`rfcs/`](rfcs/README.md) | — | — | implementation specifications, in implementation order | — |
 
-## Verification
+## Testing and release
 
 ```mermaid
 flowchart LR

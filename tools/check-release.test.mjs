@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { checkRelease, parseVersion, compareVersions, allows } from './check-release.mjs'
-import { COMPONENT, RFC, WORKFLOW, edit, project, removeProjects } from './fixtures.mjs'
+import { COMPONENT, RFC, USE_CASES, WORKFLOW, edit, project, removeProjects, withUseCases } from './fixtures.mjs'
 
 afterEach(removeProjects)
 
@@ -126,6 +126,54 @@ describe('check-release', () => {
     assert.deepEqual(unchanged.plan, [])
     assert.deepEqual(unchanged.packages, [{ name: '@x/secrets', version: '1.2.0', released: true }])
     assert.deepEqual(release(root, '1.1.0').entries, ['error: @x/secrets 1.1.0 is lower than the released 1.2.0'])
+  })
+
+  test('the edits since the baseline that shrink what a release proves are listed, and stop nothing', () => {
+    const SECRETS = 'docs/architecture/store/secrets.md'
+    const root = releasedProject()
+    write(root, SECRETS, edit(COMPONENT, '- Level: unit', '- Level: unit, e2e'))
+    write(root, 'packages/secrets/package.json', manifest('1.3.0'))
+    commitAll(root, 'two')
+    git(root, 'tag', '@x/secrets@1.3.0')
+    write(root, 'packages/secrets/package.json', manifest('1.3.1'))
+    const weakenedBy = (component) => { write(root, SECRETS, component); return checkRelease(join(root, 'docs')) }
+    assert.deepEqual(weakenedBy(edit(COMPONENT, '- Level: unit', '- Level: unit, e2e')).weakened, [])
+    const lowered = weakenedBy(edit(COMPONENT, '- Level: unit', '- Level: unit (wanted e2e: no run reaches the target yet)'))
+    assert.deepEqual(lowered.weakened, [{ id: 'SEC-1', change: 'level e2e lowered' }])
+    assert.deepEqual(lowered.weakenedSince, ['@x/secrets@1.3.0'])
+    assert.equal(lowered.report.entries.filter(e => e.level === 'error').length, 0)
+    assert.deepEqual(weakenedBy(edit(edit(COMPONENT, '- Level: unit', '- Level: unit, e2e'), '- Test: `src/secrets.test.ts`', '- Test: unverified')).weakened, [{ id: 'SEC-1', change: 'test files dropped' }])
+    assert.deepEqual(weakenedBy(edit(edit(COMPONENT, '- Level: unit', '- Level: unit, e2e'), '- Test: `src/secrets.test.ts`', '- Test: none yet\n- State: new (no RFC yet)')).weakened, [{ id: 'SEC-1', change: 'current again new' }])
+  })
+
+  test('a scenario gone since the baseline is listed', () => {
+    const root = releasedProject()
+    const files = (useCases) => Object.entries(withUseCases(useCases))
+    for (const [path, content] of files(USE_CASES)) write(root, path, content)
+    write(root, 'packages/secrets/package.json', manifest('1.3.0'))
+    commitAll(root, 'two')
+    git(root, 'tag', '@x/secrets@1.3.0')
+    write(root, 'packages/secrets/package.json', manifest('1.3.1'))
+    for (const [path, content] of files(USE_CASES.replaceAll('XJ1a', 'XJ1b'))) write(root, path, content)
+    assert.deepEqual(checkRelease(join(root, 'docs')).weakened, [{ id: 'XJ1a', change: 'scenario removed' }])
+  })
+
+  test('with no package to release, nothing is compared, and the record can say so', () => {
+    const root = releasedProject()
+    write(root, 'docs/architecture/store/secrets.md', edit(COMPONENT, '- Level: unit', '- Level: e2e'))
+    const { weakened, weakenedSince } = checkRelease(join(root, 'docs'))
+    assert.deepEqual([weakened, weakenedSince], [[], []])
+  })
+
+  test('narrowing scenario-levels is listed', () => {
+    const root = releasedProject()
+    write(root, 'docs/README.md', index('3.0.0').replace('levels: [unit, e2e]', 'levels: [unit, e2e]\nscenario-levels: [e2e]'))
+    write(root, 'packages/secrets/package.json', manifest('1.3.0'))
+    commitAll(root, 'two')
+    git(root, 'tag', '@x/secrets@1.3.0')
+    write(root, 'packages/secrets/package.json', manifest('1.3.1'))
+    write(root, 'docs/README.md', index('3.0.0').replace('levels: [unit, e2e]', 'levels: [unit, e2e]\nscenario-levels: []'))
+    assert.deepEqual(checkRelease(join(root, 'docs')).weakened, [{ id: 'scenario-levels', change: 'e2e dropped' }])
   })
 
   test('a baseline from before workflow 3.0.0 is not checked', () => {

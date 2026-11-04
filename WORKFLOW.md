@@ -60,7 +60,7 @@ to leave open.
 
 ```
 docs/
-  README.md                  index: the system, placement and verification diagrams, documents, ID prefixes, coverage, glossary, workflow version
+  README.md                  index: the system, placement and testing diagrams, documents, ID prefixes, coverage, glossary, workflow version
   MAP.md                     generated views of the use cases, statements and scenarios (§5.7), optional
   WORKFLOW.md                verbatim copy of this file
   templates/                 skeletons for every document type, and worked examples
@@ -172,7 +172,7 @@ statement holds and the diagram is corrected. When a diagram and the code disagr
 | :-- | :-- | :-- | :-- |
 | System | `flowchart`, a `subgraph` per boundary (C4-style) | `## System` of `docs/README.md`; the `Overview` of each architecture index | always |
 | Placement | `flowchart`, a `subgraph` per boundary and per instance | `## Placement` of `docs/README.md` | always; a sentence when there is nothing to draw |
-| Verification | `flowchart` | `## Verification` of `docs/README.md`, small, and the document it links | always; a sentence when that says it all |
+| Testing and release | `flowchart` | `## Testing and release` of `docs/README.md`, small, and the document it links | always; a sentence when that says it all |
 | Component | `flowchart`; `classDiagram`, `erDiagram` or `stateDiagram-v2` where relations, a data model or states matter | the component's `Role` | when its parts or dependencies are worth seeing |
 | Use case | `flowchart` | `### Use cases` | when actors use the component directly |
 | Sequence | `sequenceDiagram` | `### Scenarios`, after the scenario's paragraph | for each scenario, unless it is one request and its response |
@@ -193,7 +193,7 @@ click auth "architecture/sign-in.md"
 
 Every architecture document outside a directory, and every index, is reached from `docs/README.md`
 by following `click` links: directly, or through the documents they link. Only a node a flowchart draws
-links, on the diagrams of the map: `## System`, `## Placement` and `## Verification` of
+links, on the diagrams of the map: `## System`, `## Placement` and `## Testing and release` of
 `docs/README.md`, the `Overview` of an index and the `Role` of a document. `docs/MAP.md` and the RFCs
 are not on the way. A small project links them all from its system diagram. A larger one links groups, and the document of each
 group links what is under it, so that no diagram outgrows its level. An `Overview` links every
@@ -211,7 +211,7 @@ with an edge from each that uses it. A project that others run draws the shape i
 apart, whatever it runs itself. A project with nothing to draw says so in a sentence: *Linked into the
 caller's process; owns nothing.*
 
-**Verification.** `## Verification` in `docs/README.md` answers: what does each test level run
+**Testing and release.** `## Testing and release` in `docs/README.md` answers: what does each test level run
 against, and what stops a release? It is a sentence or a small diagram, for a reader who wants that
 answer and no more. It names each level of `levels` (§6.2) with what the level runs against: nothing
 outside its process, an emulator, a development server, a live environment, a target board. A level
@@ -278,7 +278,7 @@ class AJ3 new
 In a sequence diagram, the changed steps stand in a `rect`: `rect rgba(26,127,55,0.15)` for new,
 `rect rgba(154,103,0,0.15)` for changed, and `rect rgba(207,34,46,0.15)` for removed.
 
-**Checks.** A `## Placement` or `## Verification` that is missing or empty is a warning. The documentation checker reads a `mermaid` block for the structure Mermaid needs, not
+**Checks.** A `## Placement` or `## Testing and release` that is missing or empty is a warning. The documentation checker reads a `mermaid` block for the structure Mermaid needs, not
 its full grammar: a known diagram type, a flowchart direction, `subgraph`, `alt`, `opt`, `loop`,
 `par`, `critical`, `break`, `rect` and `box` closed by `end`, `else`, `and` and `option` inside their
 blocks, and the braces of class, entity and state diagrams. Every ID and statement a diagram names
@@ -321,8 +321,9 @@ Markdown, for a pull request, a CI job summary or an editor; it is not kept in `
 ### 5.7 The map
 
 `node docs/tools/map.mjs docs` writes `docs/MAP.md`, views derived from the documents: the use cases
-of each actor across the system, each statement with the use cases and scenarios that name it, and
-the documents that the scenarios join. A project MAY commit it. When `docs/MAP.md` exists, the
+of each actor across the system, each statement with the use cases and scenarios that name it, each
+statement below the levels that apply to it, against every level of the project (§6.1), and the
+documents that the scenarios join. A project MAY commit it. When `docs/MAP.md` exists, the
 checker reports it as an error unless it is what `map.mjs` would write, so it is regenerated with
 every change it shows.
 
@@ -347,7 +348,7 @@ Every other failure propagates unchanged.
   - `` - Test: `path/a.test.ts` (unverified: the retry delay) ``: partly checked, naming the part that is not;
   - `- Test: unverified`, optionally followed by ` (reason)`;
   - `- Test: none yet`, only for a **New** statement.
-- **`- Level:`** is required, except for a removed statement. It lists the test levels at which the statement MUST be verified, from the project's `levels`, separated by commas (§6.2). The author decides them when reviewing the statement.
+- **`- Level:`** is required, except for a removed statement. It lists the test levels at which the statement MUST be verified, from the project's `levels`, separated by commas (§6.2). The author decides them when reviewing the statement. A level that applies but cannot be met yet is **wanted**, with the reason: `- Level: unit (wanted e2e: no run reaches the target yet)`. A wanted level is not required and stops no release. It stays on the line, so lowering a level does not lose it, and moves into the list when its test exists.
 - **`- State:`** is present only for a statement that is not current: `new (RFC-NNNN)`, `new (no RFC yet)`, or `removed (RFC-NNNN)`. A removed statement keeps its block, with its title struck through: `#### ~~SEC-9 · …~~`.
 - **Numbers are never reused.** Gaps are allowed.
 - **The boundary test:** *would a different but correct implementation have to match this?* If yes, it is a statement. If not, like a file path or an internal helper name, it belongs only in an RFC.
@@ -467,7 +468,7 @@ A change that alters no Specification statement and no observable behavior skips
 document and the RFC. Examples are a refactor, a dependency update, a build or tooling change, or a
 performance change that no statement constrains. Such a change:
 - is committed on its own and passes the checker, the build and the tests;
-- updates `## Placement` and `## Verification` in the same commit, when it alters what they say;
+- updates `## Placement` and `## Testing and release` in the same commit, when it alters what they say;
 - MUST NOT change what a test carrying a statement ID asserts;
 - becomes an ordinary change, through the whole pipeline, as soon as it turns out to need a
   different behavior (discovery rule).
@@ -537,7 +538,7 @@ checks out the full history.
 9. terms: each term of the glossary is defined once (§5.5);
 10. review: as a warning, the items of a document changed since its `reviewed` commit (§5.6);
 11. map: as warnings, a document no chain of `click` links reaches from `docs/README.md`, a document missing from the `Overview` of its directory, and two documents joined by a scenario with no edge between them on a diagram that maps them; `docs/MAP.md`, when it exists, what `map.mjs` writes (§5.4, §5.7);
-12. views: as warnings, `## Placement` or `## Verification` missing or empty in `docs/README.md`, and a level of `levels` that `## Verification` does not name (§5.4).
+12. views: as warnings, `## Placement` or `## Testing and release` missing or empty in `docs/README.md`, and a level of `levels` that `## Testing and release` does not name (§5.4).
 
 A document with `conforms: false` is checked only for front matter and links, and is reported as a
 warning until it is restructured.
@@ -558,7 +559,7 @@ document with `conforms: false`.
 
 `check-release.mjs` runs as `node docs/tools/check-release.mjs docs [--plan release.json]`. It finds
 the packages to release (§11.4) and checks, for each, that its new version is high enough for the
-statement changes since its baseline (§11.3). With `--plan`, it writes those packages as JSON: name,
+statement changes since its baseline (§11.3). It also finds the edits since that baseline that shrink what a release proves, for the record (§11.2). With `--plan`, it writes those packages as JSON: name,
 manifest, version, baseline, required kind, and the RFCs for the release notes.
 
 `review.mjs` and `map.mjs` write the review page (§5.6) and `docs/MAP.md` (§5.7); they check nothing.
@@ -580,7 +581,7 @@ JUnit XML, writes the verification record (§11.2), and exits non-zero unless ev
 - **From 3.2 to 3.3:** an RFC whose code is committed is `auditing` until its falsification audit finds nothing open; the audit's findings are fixed by amending the same RFC, and the RFC is then `implemented` with `audit` (§8.2). Set `audit-from` in `docs/README.md` to the number of the first RFC not yet implemented. An RFC implemented before it keeps its text. Until `audit-from` is set, the checker warns.
 - **From 3.x to 4.0:** draw the system diagram under `## System` in `docs/README.md`, and one in the `Overview` of each architecture index. Move any `mermaid` block out of a Specification into the Design. Use cases (`J`) are a new category of IDs, so a token such as `GJ1` with a declared prefix is now an ID: rename a mention that means something else. Draw the scenarios of the components that users meet, then set `scenario-levels` in `docs/README.md`; until it is set, the checker warns, and from 5.0 reports an error (§5.4). Optionally, start a glossary (§5.5).
 - **From 4.0 to 4.1:** no document changes. The checker warns until each document is on its map: add a `click` line for each documented node of the system diagram and of the `Overview` diagrams, and an edge for each pair of documents a scenario joins (§5.4). Optionally, review the documents and approve them (§5.6), commit `docs/MAP.md` (§5.7), and move flows across documents under `## Flows` (§5.4).
-- **From 4.x to 5.0:** set `scenario-levels` in `docs/README.md`, `[]` when no level runs the system as users meet it. When `docs/MAP.md` is committed, regenerate it. Give the test that walks each scenario the scenario's ID in its title, beside a statement the scenario names at that level, and remove any use case ID from a title; until each scenario is covered at the levels it requires, `check-results.mjs` reports errors and no release is possible, so a project stays on its version until that is done (§5.4). To see what is left before adopting, run the new checker on the project as it stands: `node <spec-workflow>/tools/check-results.mjs docs <level>=<report.xml> …`. Add `## Placement` and `## Verification` to `docs/README.md`, each a diagram or a sentence; until then, the checker warns (§5.4). The system diagram no longer has to link every document: optionally, move detail down and link it through the documents it links (§5.4).
+- **From 4.x to 5.0:** set `scenario-levels` in `docs/README.md`, `[]` when no level runs the system as users meet it. When `docs/MAP.md` is committed, regenerate it. Give the test that walks each scenario the scenario's ID in its title, beside a statement the scenario names at that level, and remove any use case ID from a title; until each scenario is covered at the levels it requires, `check-results.mjs` reports errors and no release is possible, so a project stays on its version until that is done (§5.4). To see what is left before adopting, run the new checker on the project as it stands: `node <spec-workflow>/tools/check-results.mjs docs <level>=<report.xml> …`. Add `## Placement` and `## Testing and release` to `docs/README.md`, each a diagram or a sentence; until then, the checker warns (§5.4). The system diagram no longer has to link every document: optionally, move detail down and link it through the documents it links (§5.4).
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
 ## 11. Integration and release
@@ -612,11 +613,13 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
   "commit": "<full commit hash>",
   "created": "2026-09-28T17:30:00.000Z",
   "checks": { "spec_check": "passed", "build": "passed", "tests": "passed", "test_traceability": "passed", "release_impact": "passed" },
-  "statements": { "total": 41, "verified": 37, "unverified": ["DEP-3", "SEC-7"], "new": ["STO-9"], "without_scenario": [], "known_failures": [{ "id": "SEC-7", "finding": "SF3" }] },
+  "statements": { "total": 41, "verified": 37, "unverified": ["DEP-3", "SEC-7"], "new": ["STO-9"], "without_scenario": [], "level_gaps": [{ "id": "DEP-3", "applied": ["unit"], "missing": ["e2e"] }], "known_failures": [{ "id": "SEC-7", "finding": "SF3" }] },
   "documents": { "total": 6, "reviewed": 5, "unreviewed": ["architecture/sign-in.md"] },
   "use_cases": { "total": 2, "verified": 1, "unverified": ["AJ2"], "new": ["AJ3"] },
   "scenarios": { "total": 3, "verified": 2, "unverified": ["AJ2a"], "new": ["AJ3a"], "uncovered": { "e2e": [] } },
   "scenario_levels": ["e2e"],
+  "weakened": [{ "id": "DEP-3", "change": "level e2e lowered" }],
+  "weakened_since": ["@genoacms/core@0.6.0"],
   "tests": {
     "total": 124, "passed": 124, "failed": 0, "skipped": 0, "carrying_ids": 98,
     "levels": { "unit": { "total": 101, "passed": 101, "failed": 0, "skipped": 0 }, "e2e": { "total": 23, "passed": 23, "failed": 0, "skipped": 0 } }
@@ -633,8 +636,15 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
   the statements not yet implemented.
 - `without_scenario` lists the current statements at a level of `scenario-levels` that no scenario
   names (§5.4).
+- `level_gaps` lists the current statements with no passing test at a level that applies to them,
+  required or wanted (§6.1): the levels `applied`, with one, and those `missing`.
 - `known_failures` lists the statements with a test marked as expected to fail that cites its Finding
   (§8.2). They are in `unverified`.
+- `weakened` lists, for the packages to release, what shrank since their baselines without changing a
+  statement's text, so that no release impact shows it: `level <level> lowered`, `test files dropped`,
+  `current again new`, `scenario removed`, and `<level> dropped` for `scenario-levels`. Each is allowed,
+  and none stops a release. The record says it happened. `weakened_since` names the baselines compared:
+  when it is empty, nothing was compared, and an empty `weakened` says nothing.
 - `documents` counts the conforming architecture documents, and `reviewed` those reviewed with no
   item changed since (§5.6). `unreviewed` lists the others, by path from `docs/`.
 - `use_cases` and `scenarios` count the current use cases and scenarios of conforming documents
