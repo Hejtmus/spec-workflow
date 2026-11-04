@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { dirname, relative, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { analyze, clicksOf, diagramsIn, documentAt, documentItems, fencedBlocks, isScenario, itemChanges, lineItems, parseFrontMatter, prefixOf, sectionOf } from './check-docs.mjs'
+import { analyze, clicksOf, diagramsIn, documentAt, documentItems, fencedBlocks, isScenario, itemChanges, lineItems, parseFrontMatter, prefixOf, reachedFrom, sectionOf } from './check-docs.mjs'
 
 const RECT_COLORS = { added: 'rgba(26,127,55,0.15)', changed: 'rgba(154,103,0,0.15)', removed: 'rgba(207,34,46,0.15)' }
 const CLASS_NAMES = { added: 'new', changed: 'changed', removed: 'removed' }
@@ -140,13 +140,14 @@ function useCaseMarks (reviews, useCases, statements) {
   return marks
 }
 
-/** The nodes of a map diagram that link a changed document, or the index of one. */
+/** The nodes of a map diagram that lead to a changed document. */
 function documentMarks (doc, diagram, reviews) {
   const changed = reviews.filter(r => r.changes.length > 0)
   const kindOf = (path) => {
     const own = changed.find(r => r.doc.path === path)
     if (own !== undefined) return own.isNew ? 'added' : 'changed'
-    return changed.some(r => r.doc.index?.path === path) ? 'changed' : undefined
+    const reached = reachedFrom(path, reviews.map(r => r.doc))
+    return changed.some(r => r.doc.index?.path === path || reached.has(r.doc.path)) ? 'changed' : undefined
   }
   return new Map(clicksOf(doc, diagram).map(click => [click.node, kindOf(click.path)]).filter(([, kind]) => kind !== undefined))
 }

@@ -27,7 +27,7 @@ export const DEFAULT_KEYS = 'levels: [unit, e2e]\naudit-from: 1\nscenario-levels
 
 /** docs/README.md with `keys` in its front matter, its system diagram, and `links`. */
 export const docsIndex = (keys = DEFAULT_KEYS, links = '[store](architecture/store/README.md), [rfcs](rfcs/README.md)') =>
-  `---\ntype: docs-index\nworkflow: 1.0.0\n${keys}\n---\n\n# Docs\n\n## System\n${SYSTEM_DIAGRAM}\n## Placement\n\nLinked into the caller's process; owns nothing.\n\n## Verification\n\nUnit tests run in the test process on every push.\n\n## Documents\n\n${links}\n`
+  `---\ntype: docs-index\nworkflow: 1.0.0\n${keys}\n---\n\n# Docs\n\n## System\n${SYSTEM_DIAGRAM}\n## Placement\n\nLinked into the caller's process; owns nothing.\n\n## Verification\n\nThe unit and e2e tests run in the test process on every push.\n\n## Documents\n\n${links}\n`
 
 export const COMPONENT = `---
 type: architecture

@@ -57,7 +57,6 @@ function scaffold (docs, project, log) {
 /** Sets `workflow` in docs/README.md to the vendored version; returns the previous one. */
 function setWorkflowVersion (docs, log) {
   const index = join(docs, 'README.md')
-  if (!existsSync(index)) { log('missing  docs/README.md: run without --update to create it'); return undefined }
   const text = readFileSync(index, 'utf-8')
   const previous = WORKFLOW_KEY.exec(text)?.[1]
   writeFileSync(index, text.replace(WORKFLOW_KEY, `workflow: ${workflowVersion()}`))
@@ -80,8 +79,8 @@ function nextSteps (update, previous) {
     'Allow only merge commits or fast-forwards into the main branch: no squash or rebase merges (WORKFLOW §8.3).',
     'List the source directories in docs/README.md, for example `sources: [src]`, so references from code are checked (WORKFLOW §6.4).',
     'Declare the test levels in docs/README.md (`levels: [unit, integration, e2e]`), and give every statement a `- Level:` line (WORKFLOW §6.2).',
-    'Replace the placeholder system diagram under ## System in docs/README.md, link each document from it with `click`, and set scenario-levels to the levels that run the system as users meet it (WORKFLOW §5.4).',
-    'Say where each built thing runs under ## Placement in docs/README.md, and how a change is verified under ## Verification: a diagram, or a sentence when there is nothing to draw (WORKFLOW §5.4).',
+    'Replace the placeholder system diagram under ## System in docs/README.md, link each document or group of documents from it with `click`, and set scenario-levels to the levels that run the system as users meet it (WORKFLOW §5.4).',
+    'Say where each artifact runs under ## Placement in docs/README.md, and what each test level runs against and what stops a release under ## Verification: a diagram or a sentence (WORKFLOW §5.4).',
     'Review the documents with node docs/tools/review.mjs docs, and record each review with --approve (WORKFLOW §5.6).',
     'Give existing documents front matter; mark old ones `conforms: false` or `sections: legacy`.',
     'Point the project\'s agent instructions (CLAUDE.md, AGENTS.md) at docs/WORKFLOW.md: see AGENTS.md in the Spec Workflow repository.'
@@ -101,6 +100,10 @@ function parseArguments (args) {
 function main () {
   const { project, update } = parseArguments(process.argv.slice(2))
   const docs = join(project, 'docs')
+  if (update && !existsSync(join(docs, 'README.md'))) {
+    console.error(`${join(docs, 'README.md')} does not exist: run without --update to set the workflow up`)
+    process.exit(2)
+  }
   copyVendored(docs, update, console.log)
   const previous = update ? setWorkflowVersion(docs, console.log) : undefined
   if (!update) scaffold(docs, basename(project), console.log)

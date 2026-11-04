@@ -28,6 +28,20 @@ function changeSecrets (root, hash) {
 }
 
 describe('review', () => {
+  test('a node of a map is marked when a document it leads to through a chain changed', () => {
+    const middle = '---\ntype: architecture\ntitle: Group\nprefix: M\ncodes: [GRP]\nverified: abc1234\n---\n\n# Group\n\n## Design\n\n### Role\n\nA group.\n\n```mermaid\nflowchart LR\n  secrets[Secrets]\n  click secrets "store/secrets.md"\n```\n'
+    const root = project({ ...withUseCases(), 'docs/architecture/group.md': middle })
+    git(root, 'init', '-q')
+    const index = readFileSync(join(root, 'docs/README.md'), 'utf-8')
+    writeFileSync(join(root, 'docs/README.md'), edit(index, 'click store "architecture/store/README.md"', 'click store "architecture/group.md"'))
+    git(root, 'add', '-A')
+    git(root, 'commit', '-q', '-m', 'one')
+    const hash = git(root, 'rev-parse', '--short', 'HEAD')
+    changeSecrets(root, hash)
+    writeFileSync(join(root, 'docs/architecture/group.md'), edit(middle, 'verified: abc1234', `verified: abc1234\nreviewed: ${hash}`))
+    assert.match(reviewPage(join(root, 'docs')), /class store changed/)
+  })
+
   test('a word diff marks the removed words with del and the added ones with ins, line by line', () => {
     assert.equal(wordDiff(['a b c'], ['a x c']), 'a <del>b</del> <ins>x</ins> c')
     assert.equal(wordDiff(['a', 'b'], ['a', 'b c', 'd']), 'a\nb <ins>c</ins>\n<ins>d</ins>')

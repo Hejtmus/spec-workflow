@@ -23,7 +23,7 @@ const DESIGN_SECTIONS = {
 const CRITIQUE_PARAGRAPHS = ['**Pros**', '**Cons & trade-offs**', '**Blindspots & missed edge cases**']
 const KEYS = {
   workflow: { required: ['version'], optional: [] },
-  'docs-index': { required: ['workflow', 'levels'], optional: ['sources', 'audit-from', 'scenario-levels', 'prefix'] },
+  'docs-index': { required: ['workflow', 'levels', 'scenario-levels'], optional: ['sources', 'audit-from', 'prefix'] },
   architecture: { required: ['title', 'codes', 'verified'], optional: ['prefix', 'conforms', 'reviewed'] },
   'architecture-index': { required: ['title', 'prefix', 'codes', 'verified'], optional: ['conforms', 'reviewed'] },
   'rfc-index': { required: [], optional: [] },
@@ -253,7 +253,7 @@ function scenarioLevels (docs, levels, report) {
   const index = docs.find(d => d.front?.type === 'docs-index')
   if (index === undefined) return null
   const declared = index.front['scenario-levels']
-  if (declared === undefined) { report.warning(index.path, 1, 'front-matter', 'scenario-levels is not set: statements are not checked against scenarios (WORKFLOW §5.4)'); return null }
+  if (declared === undefined) return null
   if (!Array.isArray(declared) || declared.some(l => !(levels ?? []).includes(String(l)))) { report.error(index.path, 1, 'front-matter', 'scenario-levels must be a list of levels from levels'); return null }
   return declared.map(String)
 }
@@ -340,7 +340,7 @@ function parseTest (value) {
 const stateOf = (state) => state?.value.startsWith('removed') ? 'removed' : state?.value.startsWith('new') ? 'new' : 'current'
 
 /** A statement ID as a whole token: `SEC-1` matches in `SEC-1:` but not in `SEC-12`. */
-const idToken = (id) => new RegExp(`(?<![A-Za-z0-9-])${id}(?![0-9])`)
+const idToken = (id) => new RegExp(`(?<![A-Za-z0-9-])${id.replace('-', '[-_]')}(?![0-9])`)
 
 const isFile = (path) => existsSync(path) && statSync(path).isFile()
 
@@ -459,7 +459,7 @@ const diagramsIn = (doc, heading) => {
   return doc.diagrams.filter(d => d.start >= start && d.start < end)
 }
 
-const VIEWS = { Placement: 'where each built thing runs', Verification: 'how a change is verified' }
+const VIEWS = { Placement: 'where each artifact runs', Verification: 'what each test level runs against' }
 
 /** docs/README.md shows the system under `## System`, and each architecture index in its `Overview` (WORKFLOW §5.4). */
 function checkSystemDiagram (doc, report) {
@@ -469,12 +469,24 @@ function checkSystemDiagram (doc, report) {
   if (section !== undefined && diagramsIn(doc, section).length === 0) report.error(doc.path, section.line + 1, 'diagram', `${name} has no diagram of the system (WORKFLOW §5.4)`)
 }
 
-/** docs/README.md says where each built thing runs and how a change is verified, in a diagram or a sentence (WORKFLOW §5.4). */
+const saysSomething = (doc, section) => section !== undefined && (diagramsIn(doc, section).length > 0 || sectionLines(doc, section).lines.join('\n').replace(/<!--[\s\S]*?-->/g, '').trim() !== '')
+
+/** docs/README.md says where each artifact runs and what each test level runs against, in a diagram or a sentence (WORKFLOW §5.4). */
 function checkViews (doc, report) {
   for (const name of ['Placement', 'Verification']) {
     const section = sectionOf(doc, 2, name)
-    const said = section !== undefined && (diagramsIn(doc, section).length > 0 || sectionLines(doc, section).lines.join('\n').replace(/<!--[\s\S]*?-->/g, '').trim() !== '')
-    if (!said) report.warning(doc.path, section === undefined ? 1 : section.line + 1, 'views', `docs/README.md does not say ${VIEWS[name]}: add ## ${name}, a diagram or a sentence (WORKFLOW §5.4)`)
+    if (!saysSomething(doc, section)) report.warning(doc.path, section === undefined ? 1 : section.line + 1, 'views', `docs/README.md does not say ${VIEWS[name]}: add ## ${name}, a diagram or a sentence (WORKFLOW §5.4)`)
+  }
+  const verification = sectionOf(doc, 2, 'Verification')
+  if (saysSomething(doc, verification)) checkLevelsNamed(doc, verification, report)
+}
+
+/** `## Verification` names each level of `levels` (WORKFLOW §5.4). */
+function checkLevelsNamed (doc, verification, report) {
+  const { start, end } = sectionLines(doc, verification)
+  const text = doc.raw.slice(start, end).join('\n').replace(/<!--[\s\S]*?-->/g, '')
+  for (const level of (Array.isArray(doc.front.levels) ? doc.front.levels : []).map(String)) {
+    if (!new RegExp(`\\b${level}\\b`, 'i').test(text)) report.warning(doc.path, verification.line + 1, 'views', `## Verification does not name the ${level} level and what it runs against (WORKFLOW §5.4)`)
   }
 }
 
@@ -555,7 +567,22 @@ function areJoined (flowchart, a, b) {
 
 const sectionOf = (doc, level, name) => doc.headings.find(h => h.level === level && h.text === name)
 
-/** The paths of the documents reached from `start` through the `click` links of their diagrams, `start` included. */
+/** The diagrams of a document that belong to the map (WORKFLOW §5.4). */
+function mapDiagramsOf (doc) {
+  const names = { 'docs-index': [2, ['System', 'Placement', 'Verification']], 'architecture-index': [3, ['Overview']], architecture: [3, ['Role']] }[doc.front?.type]
+  if (names === undefined) return []
+  return names[1].map(name => sectionOf(doc, names[0], name)).filter(Boolean).flatMap(heading => diagramsIn(doc, heading))
+}
+
+/** The clicks of a map diagram whose node the diagram draws. */
+function drawnClicks (doc, diagram) {
+  const clicks = clicksOf(doc, diagram)
+  if (!isFlowchart(doc, diagram)) return clicks
+  const { parents } = flowchartOf(doc, diagram)
+  return clicks.filter(click => parents.has(click.node))
+}
+
+/** The paths of the documents reached from `start` through the `click` links of the map's diagrams, `start` included. */
 function reachedFrom (start, docs) {
   const reached = new Set()
   const pending = [start]
@@ -564,7 +591,7 @@ function reachedFrom (start, docs) {
     const doc = docs.find(d => d.path === path)
     if (doc === undefined || reached.has(path)) continue
     reached.add(path)
-    pending.push(...doc.diagrams.flatMap(d => clicksOf(doc, d)).map(click => click.path).filter(Boolean))
+    pending.push(...mapDiagramsOf(doc).flatMap(d => drawnClicks(doc, d)).map(click => click.path).filter(Boolean))
   }
   return reached
 }
@@ -575,7 +602,7 @@ function mapsOf (docs) {
   const overviews = docs.filter(d => d.front?.type === 'architecture-index' && conforms(d)).map(doc => ({ doc, name: 'Overview', heading: sectionOf(doc, 3, 'Overview') }))
   const roles = docs.filter(d => d.front?.type === 'architecture' && conforms(d)).map(doc => ({ doc, name: 'Role', heading: sectionOf(doc, 3, 'Role') }))
   return [...system, ...overviews, ...roles].filter(map => map.heading !== undefined)
-    .map(map => ({ ...map, diagrams: diagramsIn(map.doc, map.heading).filter(d => map.name !== 'Role' || clicksOf(map.doc, d).length > 0) }))
+    .map(map => ({ ...map, diagrams: diagramsIn(map.doc, map.heading).filter(d => map.name !== 'Role' || drawnClicks(map.doc, d).length > 0) }))
     .filter(map => map.diagrams.length > 0)
 }
 
@@ -593,7 +620,7 @@ function checkReached (docs, report) {
 
 /** Every document of a directory is on the Overview of its index (WORKFLOW §5.4). */
 function checkOverviewMembers (map, docs, report) {
-  const linked = new Set(map.diagrams.flatMap(d => clicksOf(map.doc, d)).map(click => click.path))
+  const linked = new Set(map.diagrams.flatMap(d => drawnClicks(map.doc, d)).map(click => click.path))
   for (const member of docs.filter(d => d.index === map.doc && conforms(d) && !linked.has(d.path))) {
     report.warning(map.doc.path, map.heading.line + 1, 'map', `${relative(dirname(map.doc.path), member.path)} is not on the Overview diagram: no node links to it (WORKFLOW §5.4)`)
   }
@@ -1234,7 +1261,7 @@ function main () {
 
 export {
   analyze, check, createReport, printReport, renderMap, sectionLines, slug, parseFrontMatter, CHANGE, MAP_FILE,
-  clicksOf, diagramsIn, documentAt, documentItems, fencedBlocks, isScenario, itemChanges, lineItems, prefixOf, sectionOf
+  clicksOf, diagramsIn, documentAt, idToken, reachedFrom, documentItems, fencedBlocks, isScenario, itemChanges, lineItems, prefixOf, sectionOf
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main()

@@ -88,7 +88,7 @@ describe('check-docs', () => {
     assert.deepEqual(rules(project(levelLine('\n- Level: unit, smoke'))), ['statement: SEC-1: level smoke is not declared in docs/README.md levels'])
     assert.deepEqual(rules(project(levelLine('\n- Level: Unit'))), ["statement: SEC-1: 'Unit' is not a level name"])
     const noLevels = project({ 'docs/README.md': docsIndex('audit-from: 1') })
-    assert.deepEqual(rules(noLevels), ["front-matter: missing key 'levels'"])
+    assert.deepEqual(rules(noLevels), ["front-matter: missing key 'levels'", "front-matter: missing key 'scenario-levels'"])
   })
 
   test("'none yet' is only for new statements", () => {
@@ -355,15 +355,15 @@ describe('check-docs', () => {
     assert.deepEqual(rules(project(rowOnly)), ['use-case: SEC-1 is verified at e2e, and no scenario names it'])
   })
 
-  test('without scenario-levels, statements are not checked against scenarios, and a warning says so', () => {
-    const e2e = edit(COMPONENT, '- Test: `src/secrets.test.ts`\n- Level: unit', '- Test: `src/secrets.test.ts`\n- Level: e2e')
-    const entries = run(project({ 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1'), 'docs/architecture/store/secrets.md': e2e }))
-    assert.deepEqual(entries.map(e => `${e.level}: ${e.message}`), ['warning: scenario-levels is not set: statements are not checked against scenarios (WORKFLOW §5.4)'])
+  test('scenario-levels is required, and an empty list says none', () => {
+    const e2e = edit(COMPONENT, '- Test: `src/secrets.test.ts`\n- Level: unit', '- Test: `src/secrets.test.ts`\n- Level: unit, e2e')
+    assert.deepEqual(rules(project({ 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1'), 'docs/architecture/store/secrets.md': e2e })), ["front-matter: missing key 'scenario-levels'"])
+    assert.deepEqual(rules(project({ 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1\nscenario-levels: []'), 'docs/architecture/store/secrets.md': e2e })), [])
     assert.deepEqual(rules(project({ 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1\nscenario-levels: [smoke]') })), ['front-matter: scenario-levels must be a list of levels from levels'])
   })
 
   test('docs/README.md and each architecture index show the system in a diagram', () => {
-    const bare = '---\ntype: docs-index\nworkflow: 1.0.0\nlevels: [unit, e2e]\naudit-from: 1\nscenario-levels: [e2e]\n---\n\n# Docs\n\n## Placement\n\nNowhere.\n\n## Verification\n\nNone.\n\n## Links\n\n[store](architecture/store/README.md), [rfcs](rfcs/README.md)\n'
+    const bare = '---\ntype: docs-index\nworkflow: 1.0.0\nlevels: [unit, e2e]\naudit-from: 1\nscenario-levels: [e2e]\n---\n\n# Docs\n\n## Placement\n\nNowhere.\n\n## Verification\n\nThe unit and e2e tests.\n\n## Links\n\n[store](architecture/store/README.md), [rfcs](rfcs/README.md)\n'
     assert.deepEqual(rules(project({ 'docs/README.md': bare })), ['diagram: docs/README.md has no ## System section with the system diagram (WORKFLOW §5.4)'])
     assert.deepEqual(rules(project({ 'docs/README.md': edit(bare, '# Docs\n', '# Docs\n\n## System\n\nA store.\n') })), ['diagram: System has no diagram of the system (WORKFLOW §5.4)'])
     const index = INDEX.replace(/\n```mermaid\nflowchart LR\n[\s\S]*?```\n/, '')
@@ -390,7 +390,7 @@ describe('check-docs', () => {
 
   test('the worked example of the index of a library conforms', () => {
     const example = readFileSync(fileURLToPath(new URL('../templates/example-docs-README.md', import.meta.url)), 'utf-8')
-    const atFixtures = example.replace('workflow: 5.0.0', 'workflow: 1.0.0').replaceAll('architecture/ring.md', 'architecture/store/README.md')
+    const atFixtures = example.replace('workflow: <version>', 'workflow: 1.0.0').replaceAll('architecture/ring.md', 'architecture/store/README.md')
     assert.deepEqual(rules(project({ 'docs/README.md': atFixtures })), [])
   })
 
@@ -411,14 +411,43 @@ describe('check-docs', () => {
     assert.deepEqual(rules(project({ 'docs/README.md': edit(docsIndex(), 'click store "architecture/store/README.md"', 'click store href "https://example.com" _blank') })), [])
   })
 
-  test('docs/README.md says where each built thing runs and how a change is verified, or a warning says so', () => {
+  test('docs/README.md says where each artifact runs and what each test level runs against, or a warning says so', () => {
     const placement = "## Placement\n\nLinked into the caller's process; owns nothing.\n\n"
-    const verification = '## Verification\n\nUnit tests run in the test process on every push.\n\n'
+    const verification = '## Verification\n\nThe unit and e2e tests run in the test process on every push.\n\n'
     const warnings = (text) => run(project({ 'docs/README.md': text })).filter(e => e.rule === 'views').map(e => `${e.level}: ${e.message}`)
+    const place = 'warning: docs/README.md does not say where each artifact runs: add ## Placement, a diagram or a sentence (WORKFLOW §5.4)'
+    const noLevels = ['unit', 'e2e'].map(level => `warning: ## Verification does not name the ${level} level and what it runs against (WORKFLOW §5.4)`)
     assert.deepEqual(warnings(docsIndex()), [])
-    assert.deepEqual(warnings(edit(docsIndex(), placement, '')), ['warning: docs/README.md does not say where each built thing runs: add ## Placement, a diagram or a sentence (WORKFLOW §5.4)'])
-    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Verification\n\n<!-- to do -->\n\n')), ['warning: docs/README.md does not say how a change is verified: add ## Verification, a diagram or a sentence (WORKFLOW §5.4)'])
+    assert.deepEqual(warnings(edit(docsIndex(), placement, '')), [place])
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '')), ['warning: docs/README.md does not say what each test level runs against: add ## Verification, a diagram or a sentence (WORKFLOW §5.4)'])
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Verification\n\n<!-- to do -->\n\n')), ['warning: docs/README.md does not say what each test level runs against: add ## Verification, a diagram or a sentence (WORKFLOW §5.4)'])
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Verification\n\nAll tests are skipped.\n\n')), noLevels)
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Verification\n\n<!-- unit e2e -->\nAll tests are skipped.\n\n')), noLevels)
+    assert.deepEqual(warnings(edit(docsIndex(), verification, '## Verification\n\n```mermaid\nflowchart LR\n  a[unit] --> b[e2e]\n```\n\n')), [])
     assert.deepEqual(warnings(edit(docsIndex(), placement, '## Placement\n\n```mermaid\nflowchart TB\n  subgraph host [A server]\n    app[The app]\n  end\n```\n\n')), [])
+  })
+
+  test('only a drawn node on a diagram of the map links a document', () => {
+    const notReached = ['architecture/store/README.md is not on the map: no chain of click links from docs/README.md reaches it (WORKFLOW §5.4)']
+    const STORE_CLICK = 'click store "architecture/store/README.md"'
+    assert.deepEqual(mapWarnings(project({ 'docs/README.md': edit(docsIndex(), STORE_CLICK, 'click ghost "architecture/store/README.md"') })), notReached)
+    const generated = '---\ntype: map\n---\n\n# Map\n\n```mermaid\nflowchart LR\n  store[Store]\n  click store "architecture/store/README.md"\n```\n'
+    assert.deepEqual(mapWarnings(project({ 'docs/README.md': edit(docsIndex(), STORE_CLICK, 'click store "MAP.md"'), 'docs/MAP.md': generated })).filter(w => w.includes('not on the map')), notReached)
+    const elsewhere = edit(edit(docsIndex(), `  ${STORE_CLICK}\n`, ''), '## Documents', `## Other\n\n\`\`\`mermaid\nflowchart LR\n  store[Store]\n  ${STORE_CLICK}\n\`\`\`\n\n## Documents`)
+    assert.deepEqual(mapWarnings(project({ 'docs/README.md': elsewhere })), notReached)
+  })
+
+  test('a click on a node an Overview does not draw leaves the document off it', () => {
+    const ghost = project({ [INDEX_PATH]: edit(INDEX, 'click store "secrets.md"', 'click ghost "secrets.md"') })
+    assert.ok(mapWarnings(ghost).includes('secrets.md is not on the Overview diagram: no node links to it (WORKFLOW §5.4)'))
+  })
+
+  test('a test marked as expected to fail may carry a current statement while its RFC is in progress', () => {
+    assert.deepEqual(rules(project({ 'src/secrets.test.ts': "it.fails('SEC-1: reads', () => {})\n" })), [])
+  })
+
+  test('a test written as an identifier carries a statement with an underscore', () => {
+    assert.deepEqual(rules(project({ 'src/secrets.test.ts': 'void test_SEC_1_reads(void) {}\n' })), [])
   })
 
   test('a document reached through the diagrams of a linked document is on the map, and one no chain reaches is not', () => {

@@ -1,6 +1,6 @@
 ---
 type: docs-index
-workflow: 5.0.0
+workflow: <version>
 levels: [unit, integration, e2e]
 audit-from: 1
 scenario-levels: [e2e]
@@ -26,24 +26,24 @@ flowchart LR
 Ringlog is linked into the caller's process, as `libringlog.a` or `libringlog.so`. It owns nothing:
 the caller gives it the memory it works in, and it opens no file and starts no thread.
 
-## Verification
-
-```mermaid
-flowchart LR
-  push[Push or pull request] --> matrix
-  tag[Version tag] --> matrix
-  subgraph matrix [Each of gcc and clang, on x86-64 and arm64]
-    build[Build] --> unit[unit: in the test process, with sanitizers]
-    build --> integration[integration: linked into a test program]
-    build --> e2e[e2e: the example programs, their output compared]
-  end
-  matrix --> fuzz[Fuzzing, for ten minutes]
-  fuzz --> release[Release the sources and headers]
-```
-
 ## Documents
 
 | Document | Prefix | Codes | Subject | Conforms |
 | :-- | :-- | :-- | :-- | :-- |
 | [`architecture/ring.md`](architecture/ring.md) | R | RING | the ring buffer | yes |
 | [`rfcs/`](rfcs/README.md) | — | — | implementation specifications, in implementation order | — |
+
+## Verification
+
+```mermaid
+flowchart LR
+  push[Push to main or pull request] --> matrix
+  subgraph matrix [Each of gcc and clang, on x86-64 and arm64]
+    build[Build] --> unit[unit: in the test process, with sanitizers]
+    build --> integration[integration: linked into a test program]
+    build --> e2e[e2e: the example programs, their output compared]
+  end
+  matrix --> fuzz[Fuzzing, for ten minutes]
+  fuzz --> record[verification.json]
+  record -->|releasable| release[Release the sources and headers]
+```

@@ -7,10 +7,10 @@
  * Reads the JUnit XML reports of a test run, each labeled with its test level. Prints `path:line: level: rule: message` for every error
  * and warning, and exits 1 when there is an error.
  */
-import { readFileSync, existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, existsSync, statSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { analyze, createReport, printReport } from './check-docs.mjs'
+import { analyze, createReport, idToken, printReport, sectionLines, sectionOf } from './check-docs.mjs'
 
 // ─── Reading JUnit XML ──────────────────────────────────────────────────────
 
@@ -29,9 +29,16 @@ function attributes (text) {
   return Object.fromEntries([...text.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(([, key, double, single]) => [key, decodeXml(double ?? single)]))
 }
 
-function outcome (body) {
+const CDATA = /<!\[CDATA\[[\s\S]*?\]\]>/g
+const CAPTURED_OUTPUT = /<system-(out|err)\b(?:[^>]*[^/>])?>[\s\S]*?<\/system-\1>/g
+const keepNewlines = (text) => text.replace(/[^\n]/g, '')
+
+/** A report without what the tests printed, which may look like report elements; each line stays on its number. */
+const withoutCapturedOutput = (xml) => xml.replace(CDATA, keepNewlines).replace(CAPTURED_OUTPUT, keepNewlines)
+
+function outcome (body, status) {
   if (/<(failure|error)\b/.test(body)) return 'failed'
-  if (/<skipped\b/.test(body)) return 'skipped'
+  if (/<skipped\b/.test(body) || status === 'notrun') return 'skipped'
   return 'passed'
 }
 
@@ -39,14 +46,11 @@ const lineAt = (text, index) => text.slice(0, index).split('\n').length
 
 /** Every `<testcase>` of a report as `{ name, outcome, level, file, line }`. */
 function readTestCases (path, level) {
-  const xml = readFileSync(path, 'utf-8')
-  return [...xml.matchAll(TESTCASE)].map(match => ({
-    name: attributes(match[1]).name ?? '',
-    outcome: outcome(match[2] ?? ''),
-    level,
-    file: path,
-    line: lineAt(xml, match.index)
-  }))
+  const xml = withoutCapturedOutput(readFileSync(path, 'utf-8'))
+  return [...xml.matchAll(TESTCASE)].map(match => {
+    const { name = '', status } = attributes(match[1])
+    return { name, outcome: outcome(match[2] ?? '', status), level, file: path, line: lineAt(xml, match.index) }
+  })
 }
 
 // ─── Matching tests to statements ───────────────────────────────────────────
@@ -54,8 +58,9 @@ function readTestCases (path, level) {
 /** The statement IDs a test title carries, for any declared code. */
 function carriedIds (name, codes) {
   if (codes.length === 0) return []
-  const pattern = new RegExp(`(?<![A-Za-z0-9-])((?:${codes.join('|')})-\\d+)(?![0-9])`, 'g')
-  return [...new Set([...name.matchAll(pattern)].map(m => m[1]))]
+  const separator = /\s/.test(name) ? '-' : '[-_]'
+  const pattern = new RegExp(`(?<![A-Za-z0-9-])(${codes.join('|')})${separator}(\\d+)(?![0-9])`, 'g')
+  return [...new Set([...name.matchAll(pattern)].map(m => `${m[1]}-${m[2]}`))]
 }
 
 /** Test cases by the IDs of conforming statements they carry; reports IDs that resolve to nothing current. */
@@ -91,7 +96,8 @@ function indexScenarioTests (cases, useCases, prefixes, report) {
   for (const testCase of cases) {
     for (const id of carriedJourneys(testCase.name, prefixes)) {
       const at = [testCase.file, testCase.line, 'result']
-      if (!/[a-z]$/.test(id)) report.error(...at, `test '${testCase.name}' carries the use case ${id}: a test carries the ID of a scenario`)
+      if (!/[a-z]$/.test(id) && useCases.has(id)) report.error(...at, `test '${testCase.name}' carries the use case ${id}: a test carries the ID of a scenario`)
+      else if (!/[a-z]$/.test(id)) report.warning(...at, `test '${testCase.name}' carries ${id}, which looks like a use case and is not defined`)
       else if (!useCases.has(id)) report.error(...at, `test '${testCase.name}' carries ${id}, which is not defined`)
       else byScenario.set(id, [...(byScenario.get(id) ?? []), testCase])
     }
@@ -118,13 +124,46 @@ function checkReportLevels (docsDir, reports, deferred, levels, report) {
   for (const level of deferred.filter(l => !levels.includes(l))) report.error(docsDir, 1, 'result', `deferred level ${level} is not declared in docs/README.md levels`)
 }
 
-/** A scenario that owes a level has a passing test of that level carrying its ID, and no failing one (WORKFLOW §5.4). */
-function checkScenario (scenario, cases, owed, deferred, report) {
+const EXPECTED_FAILURE = /\b(?:it|test)(?:\.\w+)*\.(?:fails|failing|fail)\b|\bfails:\s*true\b|\bxfail\b|\bWILL_FAIL\b/
+
+/** The rows of every Findings register that are not history, by ID. */
+function findingsOf (docs) {
+  const sections = docs.map(doc => [doc, sectionOf(doc, 3, 'Findings')]).filter(([, section]) => section !== undefined)
+  const rows = sections.flatMap(([doc, section]) => sectionLines(doc, section).lines).filter(line => !line.includes('*History.*'))
+  return new Map(rows.map(line => [/^\| ([A-Z]+F\d+) \|/.exec(line)?.[1], line]).filter(([id]) => id !== undefined))
+}
+
+const opensAMarkedTest = (line) => EXPECTED_FAILURE.test(line) && /\(\s*$|^\s*@/.test(line)
+const isMarked = (lines, i) => EXPECTED_FAILURE.test(lines[i]) || opensAMarkedTest(lines[i - 1] ?? '')
+
+/** The finding cited beside the test on line `i`, whose row names statement `id`. */
+function citedFinding (lines, i, id, findings) {
+  const cited = [...lines.slice(Math.max(0, i - 2), i + 1).join('\n').matchAll(/\b[A-Z]+F\d+\b/g)].map(([found]) => found)
+  return cited.find(found => findings.has(found) && idToken(id).test(findings.get(found)))
+}
+
+/** Each test carrying the statement that is marked as expected to fail: it passes by failing (WORKFLOW §8.2). `finding` is what it reproduces, if it says. */
+function markersOf (statement, root, findings) {
+  const files = statement.test.files.filter(file => existsSync(join(root, file)) && statSync(join(root, file)).isFile())
+  return files.flatMap(file => {
+    const lines = readFileSync(join(root, file), 'utf-8').split('\n')
+    const marked = lines.flatMap((line, i) => (idToken(statement.id).test(line) && isMarked(lines, i) ? [i] : []))
+    return marked.map(i => ({ id: statement.id, file, finding: citedFinding(lines, i, statement.id, findings) }))
+  })
+}
+
+function reportUncitedMarker (statement, marker, report) {
+  report.error(statement.doc.path, statement.line + 1, 'result', `${statement.id}: ${marker.file} marks a test carrying it as expected to fail, citing no finding that names it (WORKFLOW §8.2)`)
+}
+
+
+/** A scenario has, for each level it requires, a passing test of that level carrying its ID and a statement it names at that level, and no failing one (WORKFLOW §5.4). */
+function checkScenario (scenario, cases, required, isBound, deferred, report) {
   const at = [scenario.doc.path, scenario.line + 1, 'result']
   for (const failed of cases.filter(c => c.outcome === 'failed')) report.error(...at, `${scenario.id}: ${failed.level} test '${failed.name}' failed`)
-  for (const level of owed.filter(l => !passesAt(cases, l))) {
+  for (const level of required.filter(l => !passesAt(cases.filter(isBound), l))) {
     if (deferred.includes(level)) report.warning(...at, `${scenario.id}: its ${level} tests are deferred`)
-    else report.error(...at, `${scenario.id} has no passing ${level} test carrying its ID`)
+    else report.error(...at, `${scenario.id} has no passing ${level} test carrying its ID and a statement it names at that level`)
   }
 }
 
@@ -152,7 +191,8 @@ function summarize (entries, statements, verified, coverage = null) {
     else summary.unverified.push(entry.id)
     if (coverage === null) continue
     const cases = coverage.byScenario.get(entry.id) ?? []
-    for (const level of coverage.owedBy(entry)) if (!passesAt(cases, level) || failsAt(cases, level)) summary.uncovered[level].push(entry.id)
+    const bound = cases.filter(c => coverage.isBound(entry, c))
+    for (const level of coverage.requiredBy(entry)) if (!passesAt(bound, level) || failsAt(cases, level)) summary.uncovered[level].push(entry.id)
   }
   return summary
 }
@@ -161,7 +201,7 @@ const isScenario = (entry) => /[a-z]$/.test(entry.id)
 
 const isChecked = (statement) => statement.state === 'current' && statement.test?.kind === 'files'
 /** The levels of `scenario-levels` at which a scenario names a current statement that names test files. */
-const levelsOwed = (scenario, statements, scenarioLevels) => {
+const levelsRequired = (scenario, statements, scenarioLevels) => {
   const checked = statementsNamedBy(scenario, statements).filter(isChecked)
   return scenarioLevels.filter(level => checked.some(s => s.levels.includes(level)))
 }
@@ -176,17 +216,25 @@ function checkResults (docsDir, reports, deferred = []) {
   const byId = indexTestCases(cases, statements, codes, report)
   const checked = [...statements.values()].filter(isChecked)
   for (const statement of checked) checkStatement(statement, byId.get(statement.id) ?? [], deferred, report)
-  const verified = new Set(checked.filter(s => isVerified(s, byId.get(s.id) ?? [])).map(s => s.id))
+  const findings = findingsOf(docs)
+  const markers = new Map(checked.map(s => [s.id, markersOf(s, dirname(resolve(docsDir)), findings)]))
+  for (const statement of checked) for (const marker of markers.get(statement.id).filter(m => m.finding === undefined)) reportUncitedMarker(statement, marker, report)
+  const knownFailures = [...markers.values()].flat().filter(m => m.finding !== undefined)
+  const verified = new Set(checked.filter(s => isVerified(s, byId.get(s.id) ?? []) && !markers.get(s.id).length).map(s => s.id))
   const entries = [...useCases.values()]
-  const prefixes = [...new Set(docs.map(d => d.front?.prefix).filter(Boolean).map(String))]
+  const prefixes = [...new Set(docs.filter(d => d.front?.conforms !== false).map(d => d.front?.prefix).filter(Boolean).map(String))]
   const byScenario = indexScenarioTests(cases, useCases, prefixes, report)
-  const owedBy = (scenario) => levelsOwed(scenario, statements, scenarioLevels)
-  for (const scenario of entries.filter(isScenario)) checkScenario(scenario, byScenario.get(scenario.id) ?? [], owedBy(scenario), deferred, report)
+  const requiredBy = (scenario) => levelsRequired(scenario, statements, scenarioLevels)
+  const isBound = (scenario, testCase) => {
+    const carried = carriedIds(testCase.name, [...codes.conforming])
+    return statementsNamedBy(scenario, statements).filter(isChecked).some(s => carried.includes(s.id) && s.levels.includes(testCase.level))
+  }
+  for (const scenario of entries.filter(isScenario)) checkScenario(scenario, byScenario.get(scenario.id) ?? [], requiredBy(scenario), c => isBound(scenario, c), deferred, report)
   const coverage = {
     useCases: summarize(entries.filter(e => !isScenario(e)), statements, verified),
-    scenarios: summarize(entries.filter(isScenario), statements, verified, { levels: scenarioLevels, byScenario, owedBy })
+    scenarios: summarize(entries.filter(isScenario), statements, verified, { levels: scenarioLevels, byScenario, requiredBy, isBound })
   }
-  return { report, checked: checked.length, cases, verified, ...coverage, carrying: new Set([...byId.values()].flat()).size }
+  return { report, checked: checked.length, cases, verified, knownFailures: [...new Map(knownFailures.map(({ id, finding }) => [`${id} ${finding}`, { id, finding }])).values()], ...coverage, carrying: new Set([...byId.values()].flat()).size }
 }
 
 /** `<level>=<path>` as `{ level, path }`; `null` without a level. */

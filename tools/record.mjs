@@ -15,7 +15,7 @@ import { analyze, printReport } from './check-docs.mjs'
 import { checkResults, parseReport } from './check-results.mjs'
 import { checkRelease } from './check-release.mjs'
 
-const SCHEMA = 1
+const SCHEMA = 2
 const STATUSES = ['passed', 'failed']
 const USAGE = 'usage: record.mjs <docsDir> --junit <level>=<report.xml> … [--defer <level>] … --build passed|failed [--out verification.json]'
 
@@ -78,10 +78,11 @@ function record ({ docsDir, junit, deferred = [], build }) {
       commit: headCommit(dirname(resolve(docsDir))),
       created: new Date().toISOString(),
       checks,
-      statements: { ...statementSummary(docs.statements, results.verified), without_scenario: [...docs.withoutScenario].sort(byId) },
+      statements: { ...statementSummary(docs.statements, results.verified), without_scenario: [...docs.withoutScenario].sort(byId), known_failures: results.knownFailures.sort((a, b) => byId(a.id, b.id)) },
       documents: documentSummary(docs.reviews, resolve(docsDir)),
       use_cases: results.useCases,
       scenarios: results.scenarios,
+      scenario_levels: docs.scenarioLevels,
       tests,
       packages: release.packages,
       deferred,

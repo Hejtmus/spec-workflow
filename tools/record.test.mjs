@@ -39,15 +39,16 @@ describe('record', () => {
     const verification = recordOf(root)
     assert.equal(verification.commit, git(root, 'rev-parse', 'HEAD'))
     assert.deepEqual({ ...verification, commit: undefined, created: undefined }, {
-      schema: 1,
+      schema: 2,
       workflow: '1.0.0',
       commit: undefined,
       created: undefined,
       checks: { spec_check: 'passed', build: 'passed', tests: 'passed', test_traceability: 'passed', release_impact: 'passed' },
-      statements: { total: 2, verified: 1, unverified: ['SEC-3'], new: ['SEC-2'], without_scenario: [] },
+      statements: { total: 2, verified: 1, unverified: ['SEC-3'], new: ['SEC-2'], without_scenario: [], known_failures: [] },
       documents: { total: 2, reviewed: 0, unreviewed: ['architecture/store/README.md', 'architecture/store/secrets.md'] },
       use_cases: { total: 0, verified: 0, unverified: [], new: [] },
       scenarios: { total: 0, verified: 0, unverified: [], new: [], uncovered: { e2e: [] } },
+      scenario_levels: ['e2e'],
       tests: { total: 3, passed: 2, failed: 0, skipped: 1, carrying_ids: 1, levels: { unit: { total: 3, passed: 2, failed: 0, skipped: 1 } } },
       packages: [{ name: 'secrets', version: '1.0.0', released: false }],
       deferred: [],
@@ -56,12 +57,20 @@ describe('record', () => {
     assert.equal(passed(verification), true)
   })
 
-  test('a scenario uncovered at a level it owes stops the release', () => {
+  test('a scenario uncovered at a level it requires stops the release', () => {
     const owing = { ...withUseCases(), 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1\nscenario-levels: [unit]') }
     const uncovered = recordOf(recordedProject(['<testcase name="SEC-1: reads"/>'], owing))
     assert.deepEqual([uncovered.checks.test_traceability, uncovered.scenarios.uncovered, uncovered.releasable, passed(uncovered)], ['failed', { unit: ['XJ1a'] }, false, false])
     const covered = recordOf(recordedProject(['<testcase name="XJ1a, SEC-1: reads"/>'], owing))
     assert.deepEqual([covered.checks.test_traceability, covered.scenarios.uncovered, covered.releasable, passed(covered)], ['passed', { unit: [] }, true, true])
+  })
+
+  test('a statement with a marked test that cites its finding is a known failure, is not verified, and stops nothing', () => {
+    const files = { 'src/secrets.test.ts': "// XF1\nit.fails('SEC-1: reads', () => {})\n" }
+    const verification = recordOf(recordedProject(['<testcase name="SEC-1: reads"/>'], files))
+    assert.deepEqual(verification.statements.known_failures, [{ id: 'SEC-1', finding: 'XF1' }])
+    assert.ok(verification.statements.unverified.includes('SEC-1'))
+    assert.equal(verification.releasable, true)
   })
 
   test('a failed build, a failing test or a traceability error fails the record', () => {
