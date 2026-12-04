@@ -1,6 +1,6 @@
 ---
 type: workflow
-version: 5.0.0
+version: 5.1.0
 ---
 
 # Spec Workflow
@@ -255,12 +255,13 @@ stated once:
   a scenario, so that everything a user can observe is in a picture.
 
 A use case or scenario is **verified** when every current statement it names is verified, and
-**new** when it names no current statement but a new one. Verified says that each statement has its
+**new** when it names no current statement but a new one. A scenario is also new while it names any
+new statement: one of its steps is not built yet, so nothing can walk it. Verified says that each statement has its
 evidence, possibly from separate tests, and not that anything ran the journey. A scenario is
 **covered** at a level when a passing test of that level carries its ID and the ID of a current
 statement it names at that level, and no failing test of that level carries its ID. A scenario
-**requires** each level of `scenario-levels` at which it names a current statement that names test
-files. A scenario uncovered at a level it requires stops a release (§9, §11). The verification record
+that is not new **requires** each level of `scenario-levels` at which it names a current statement
+that names test files. A scenario uncovered at a level it requires stops a release (§9, §11). The verification record
 lists each (§11.2). Covered is a claim that the checker can read from a title and a report's label,
 no more. Whether a test checks a statement well is for the falsification audit, and whether it walks
 the scenario it names is for the scenario audit (§6.3).
@@ -586,6 +587,7 @@ JUnit XML, writes the verification record (§11.2), and exits non-zero unless ev
 - **From 3.x to 4.0:** draw the system diagram under `## System` in `docs/README.md`, and one in the `Overview` of each architecture index. Move any `mermaid` block out of a Specification into the Design. Use cases (`J`) are a new category of IDs, so a token such as `GJ1` with a declared prefix is now an ID: rename a mention that means something else. Draw the scenarios of the components that users meet, then set `scenario-levels` in `docs/README.md`; until it is set, the checker warns, and from 5.0 reports an error (§5.4). Optionally, start a glossary (§5.5).
 - **From 4.0 to 4.1:** no document changes. The checker warns until each document is on its map: add a `click` line for each documented node of the system diagram and of the `Overview` diagrams, and an edge for each pair of documents a scenario joins (§5.4). Optionally, review the documents and approve them (§5.6), commit `docs/MAP.md` (§5.7), and move flows across documents under `## Flows` (§5.4).
 - **From 4.x to 5.0:** set `scenario-levels` in `docs/README.md`, `[]` when no level runs the system as users meet it. When `docs/MAP.md` is committed, regenerate it. Give the test that walks each scenario the scenario's ID in its title, beside a statement the scenario names at that level, and remove any use case ID from a title; until each scenario is covered at the levels it requires, `check-results.mjs` reports errors and no release is possible, so a project stays on its version until that is done (§5.4). To see what is left before adopting, run the new checker on the project as it stands: `node <spec-workflow>/tools/check-results.mjs docs <level>=<report.xml> …`. Add `## Placement` and `## Testing and release` to `docs/README.md`, each a diagram or a sentence; until then, the checker warns (§5.4). The system diagram no longer has to link every document: optionally, move detail down and link it through the documents it links (§5.4).
+- **From 5.0 to 5.1:** no document changes. A scenario that names a new statement beside current ones is new, and requires no level until each statement it names is current (§5.4); `check-release.mjs` lists a scenario that became new since the baseline as `scenario new again` (§11.2).
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
 ## 11. Integration and release
@@ -613,7 +615,7 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
 ```json
 {
   "schema": 2,
-  "workflow": "5.0.0",
+  "workflow": "5.1.0",
   "commit": "<full commit hash>",
   "created": "2026-09-28T17:30:00.000Z",
   "checks": { "spec_check": "passed", "build": "passed", "tests": "passed", "test_traceability": "passed", "release_impact": "passed" },
@@ -646,7 +648,8 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
   (§8.2). They are in `unverified`.
 - `weakened` lists, for the packages to release, what shrank since their baselines without changing a
   statement's text, so that no release impact shows it: `level <level> lowered`, `test files dropped`,
-  `current again new`, `scenario removed`, and `<level> dropped` for `scenario-levels`. Each is allowed,
+  `current again new`, `scenario removed`, `scenario new again` for a scenario that now names a new
+  statement, and `<level> dropped` for `scenario-levels`. Each is allowed,
   and none stops a release. The record says it happened. `weakened_since` names the baselines compared:
   when it is empty, nothing was compared, and an empty `weakened` says nothing.
 - `documents` counts the conforming architecture documents, and `reviewed` those reviewed with no
