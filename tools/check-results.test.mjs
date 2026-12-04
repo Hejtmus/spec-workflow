@@ -150,10 +150,21 @@ describe('check-results', () => {
       assert.deepEqual(resultsByLevel(atE2e(), { unit, e2e: junit(passed('SEC-1: reads'), passed('XJ1a: smoke')) }), [missing])
     })
 
-    test('a new statement of the scenario does not bind a test to it', () => {
+    test('a scenario that names a new statement beside a current one is new, and requires no level', () => {
       const pending = edit(USE_CASES, 'SEC-1', 'SEC-1, SEC-2')
-      const missing = 'error: XJ1a has no passing e2e test carrying its ID and a statement it names at that level'
-      assert.deepEqual(resultsByLevel(project(withUseCases(pending, BOTH_LEVELS)), { unit, e2e: junit(passed('SEC-1: reads'), passed('XJ1a, SEC-2: later')) }), [missing])
+      const root = project(withUseCases(pending, BOTH_LEVELS))
+      const e2e = junit(passed('SEC-1: reads for real'))
+      assert.deepEqual(resultsByLevel(root, { unit, e2e }), [])
+      const reports = [{ level: 'unit', path: join(root, 'unit.xml') }, { level: 'e2e', path: join(root, 'e2e.xml') }]
+      const { scenarios, useCases } = checkResults(join(root, 'docs'), reports)
+      assert.deepEqual(scenarios, { total: 0, verified: 0, unverified: [], new: ['XJ1a'], uncovered: { e2e: [] } })
+      assert.deepEqual(useCases, { total: 1, verified: 1, unverified: [], new: [] })
+    })
+
+    test('a failing test carrying a new scenario is still an error', () => {
+      const pending = edit(USE_CASES, 'SEC-1', 'SEC-1, SEC-2')
+      const e2e = junit(passed('SEC-1: reads for real'), failed('XJ1a, SEC-1: reads'))
+      assert.deepEqual(resultsByLevel(project(withUseCases(pending, BOTH_LEVELS)), { unit, e2e }), ["error: SEC-1: e2e test 'XJ1a, SEC-1: reads' failed", "error: XJ1a: e2e test 'XJ1a, SEC-1: reads' failed"])
     })
 
     test('the prefix of a document that does not conform is not read from titles', () => {

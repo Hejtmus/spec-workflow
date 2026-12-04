@@ -208,14 +208,18 @@ function statementWeakenings (before, after) {
   return before.test?.kind === 'files' && after.test?.kind !== 'files' ? [...levels, { id: after.id, change: 'test files dropped' }] : levels
 }
 
+const namesNew = (analysis, id) => analysis.useCases.get(id).statements.some(named => analysis.statements.get(named)?.state === 'new')
+
 /** The edits since `baseline` that shrink what a release proves, none of which the statement's text shows (WORKFLOW §11.2). */
 function weakenings (baseline, head) {
   const kept = [...head.statements.values()].filter(s => baseline.statements.get(s.id)?.state === 'current' && isComparable(baseline, s.id))
   const scenarios = [...baseline.useCases.keys()].filter(id => /[a-z]$/.test(id) && !head.useCases.has(id))
+  const renewed = [...baseline.useCases.keys()].filter(id => /[a-z]$/.test(id) && head.useCases.has(id) && !namesNew(baseline, id) && namesNew(head, id))
   const narrowed = baseline.scenarioLevels.filter(level => !head.scenarioLevels.includes(level))
   return [
     ...kept.flatMap(s => statementWeakenings(baseline.statements.get(s.id), s)),
     ...scenarios.map(id => ({ id, change: 'scenario removed' })),
+    ...renewed.map(id => ({ id, change: 'scenario new again' })),
     ...narrowed.map(level => ({ id: 'scenario-levels', change: `${level} dropped` }))
   ]
 }

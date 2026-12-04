@@ -158,6 +158,29 @@ describe('check-release', () => {
     assert.deepEqual(checkRelease(join(root, 'docs')).weakened, [{ id: 'XJ1a', change: 'scenario removed' }])
   })
 
+  test('a scenario that names a new statement since the baseline is listed', () => {
+    const root = releasedProject()
+    const files = (useCases) => Object.entries(withUseCases(useCases))
+    for (const [path, content] of files(USE_CASES)) write(root, path, content)
+    write(root, 'packages/secrets/package.json', manifest('1.3.0'))
+    commitAll(root, 'two')
+    git(root, 'tag', '@x/secrets@1.3.0')
+    write(root, 'packages/secrets/package.json', manifest('1.3.1'))
+    for (const [path, content] of files(edit(USE_CASES, 'SEC-1', 'SEC-1, SEC-2'))) write(root, path, content)
+    assert.deepEqual(checkRelease(join(root, 'docs')).weakened, [{ id: 'XJ1a', change: 'scenario new again' }])
+  })
+
+  test('a scenario that already named a new statement at the baseline is not listed', () => {
+    const root = releasedProject()
+    const files = (useCases) => Object.entries(withUseCases(useCases))
+    for (const [path, content] of files(edit(USE_CASES, 'SEC-1', 'SEC-1, SEC-2'))) write(root, path, content)
+    write(root, 'packages/secrets/package.json', manifest('1.3.0'))
+    commitAll(root, 'two')
+    git(root, 'tag', '@x/secrets@1.3.0')
+    write(root, 'packages/secrets/package.json', manifest('1.3.1'))
+    assert.deepEqual(checkRelease(join(root, 'docs')).weakened, [])
+  })
+
   test('with no package to release, nothing is compared, and the record can say so', () => {
     const root = releasedProject()
     write(root, 'docs/architecture/store/secrets.md', edit(COMPONENT, '- Level: unit', '- Level: e2e'))

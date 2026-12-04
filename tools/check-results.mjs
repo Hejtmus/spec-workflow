@@ -175,10 +175,16 @@ function checkScenario (scenario, cases, required, isBound, deferred, report) {
 const compareIds = (a, b) => a.localeCompare(b, 'en', { numeric: true })
 const statementsNamedBy = (entry, statements) => entry.statements.map(id => statements.get(id)).filter(s => s !== undefined)
 
-/** A use case or scenario's state: `new` when it names no current statement but a new one, otherwise whether every current one is verified. */
+const namesNew = (entry, statements) => statementsNamedBy(entry, statements).some(s => s.state === 'new')
+
+/**
+ * A use case or scenario's state: `new` when it names no current statement but a new one, or, for a
+ * scenario, when it names any new one; otherwise whether every current one is verified (WORKFLOW §5.4).
+ */
 function entryState (entry, statements, verified) {
   const named = statementsNamedBy(entry, statements)
   const current = named.filter(s => s.state === 'current')
+  if (isScenario(entry) && named.some(s => s.state === 'new')) return { state: 'new', current }
   if (current.length === 0) return { state: named.some(s => s.state === 'new') ? 'new' : 'none', current }
   return { state: current.every(s => verified.has(s.id)) ? 'verified' : 'unverified', current }
 }
@@ -205,8 +211,9 @@ function summarize (entries, statements, verified, coverage = null) {
 const isScenario = (entry) => /[a-z]$/.test(entry.id)
 
 const isChecked = (statement) => statement.state === 'current' && statement.test?.kind === 'files'
-/** The levels of `scenario-levels` at which a scenario names a current statement that names test files. */
+/** The levels of `scenario-levels` at which a scenario that is not new names a current statement that names test files. */
 const levelsRequired = (scenario, statements, scenarioLevels) => {
+  if (namesNew(scenario, statements)) return []
   const checked = statementsNamedBy(scenario, statements).filter(isChecked)
   return scenarioLevels.filter(level => checked.some(s => s.levels.includes(level)))
 }
