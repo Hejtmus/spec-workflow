@@ -17,6 +17,7 @@ const VENDORED = [
   ['tools/check-results.mjs', 'tools/check-results.mjs'],
   ['tools/check-release.mjs', 'tools/check-release.mjs'],
   ['tools/record.mjs', 'tools/record.mjs'],
+  ['tools/reuse.mjs', 'tools/reuse.mjs'],
   ['tools/review.mjs', 'tools/review.mjs'],
   ['tools/map.mjs', 'tools/map.mjs'],
   ...readdirSync(join(HOME, 'templates')).map(name => [`templates/${name}`, `templates/${name}`])

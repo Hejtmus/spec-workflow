@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { record, passed } from './record.mjs'
+import { record, passed, NotReusable } from './record.mjs'
 import { docsIndex, COMPONENT, edit, project, removeProjects, withUseCases } from './fixtures.mjs'
 
 afterEach(removeProjects)
@@ -54,6 +54,7 @@ describe('record', () => {
       tests: { total: 3, passed: 2, failed: 0, skipped: 1, carrying_ids: 1, levels: { unit: { total: 3, passed: 2, failed: 0, skipped: 1 } } },
       packages: [{ name: 'secrets', version: '1.0.0', released: false }],
       deferred: [],
+      reused: [],
       releasable: true
     })
     assert.equal(passed(verification), true)
@@ -92,6 +93,24 @@ describe('record', () => {
   test('a run that deferred a level is not releasable, even when every check passed', () => {
     const verification = recordOf(recordedProject(['<testcase name="SEC-1: reads"/>']), 'passed', ['e2e'])
     assert.deepEqual([passed(verification), verification.deferred, verification.releasable], [true, ['e2e'], false])
+  })
+
+  test('a reused report states the run, commit and tree that wrote it, and the basis on which it holds', () => {
+    const root = recordedProject(['<testcase name="SEC-1: reads"/>'])
+    const tree = git(root, 'rev-parse', 'HEAD^{tree}')
+    const testMerge = '1'.repeat(40)
+    const report = join(root, 'report.xml')
+    const verification = record({ docsDir: join(root, 'docs'), junit: [{ level: 'unit', path: report }], reused: [{ path: report, run: '42', commit: testMerge, tree }], build: 'passed' }).record
+    assert.deepEqual(verification.reused, [{ report: 'report.xml', level: 'unit', run: '42', commit: testMerge, tree, basis: 'same-tree' }])
+    assert.equal(verification.releasable, true)
+  })
+
+  test('a reused report that does not hold for HEAD, or is not among the reports, writes no record', () => {
+    const root = recordedProject(['<testcase name="SEC-1: reads"/>'])
+    const report = join(root, 'report.xml')
+    const reuse = (reused) => () => record({ docsDir: join(root, 'docs'), junit: [{ level: 'unit', path: report }], reused: [reused], build: 'passed' })
+    assert.throws(reuse({ path: report, run: '42', commit: '1'.repeat(40), tree: '2'.repeat(40) }), (error) => error instanceof NotReusable && /report\.xml does not hold for HEAD/.test(error.message))
+    assert.throws(reuse({ path: join(root, 'other.xml'), run: '42', commit: '1'.repeat(40), tree: git(root, 'rev-parse', 'HEAD^{tree}') }), (error) => error instanceof NotReusable && /not given with --junit/.test(error.message))
   })
 
   test('a documentation error fails the spec check', () => {

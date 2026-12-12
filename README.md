@@ -37,6 +37,7 @@ The goal is strong: the Specifications alone should be enough to rebuild the sys
 | [`tools/check-results.mjs`](tools/check-results.mjs) | the test results checker: reads JUnit XML and ties each statement to passing tests |
 | [`tools/check-release.mjs`](tools/check-release.mjs) | the release checker: packages to release, and whether each version is high enough for its statement changes |
 | [`tools/record.mjs`](tools/record.mjs) | runs the checkers and writes `verification.json`, the record a release is gated on |
+| [`tools/reuse.mjs`](tools/reuse.mjs) | says whether an earlier run's test reports hold for HEAD, so CI can skip those tests |
 | [`tools/review.mjs`](tools/review.mjs) | writes the review page of what changed since the author's review, and records a review with `--approve` |
 | [`tools/map.mjs`](tools/map.mjs) | writes `docs/MAP.md`: the use cases by actor, the statements with what names them, and the documents the scenarios join |
 | [`bin/init.mjs`](bin/init.mjs) | sets up `docs/` in a project, or updates its vendored copy |
