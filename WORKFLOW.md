@@ -1,6 +1,6 @@
 ---
 type: workflow
-version: 5.1.0
+version: 5.2.0
 ---
 
 # Spec Workflow
@@ -68,6 +68,7 @@ docs/
   tools/check-results.mjs    the test results checker
   tools/check-release.mjs    the release checker
   tools/record.mjs           writes the verification record
+  tools/reuse.mjs            says whether an earlier run's reports hold for HEAD (§11.1)
   tools/review.mjs           writes the review page, and records the author's review (§5.6)
   tools/map.mjs              writes MAP.md (§5.7)
   architecture/
@@ -570,8 +571,14 @@ manifest, version, baseline, required kind, and the RFCs for the release notes.
 `review.mjs` and `map.mjs` write the review page (§5.6) and `docs/MAP.md` (§5.7); they check nothing.
 
 `record.mjs` runs as `node docs/tools/record.mjs docs --junit <level>=<report.xml> … [--defer <level>]
---build passed|failed [--out verification.json]`. It runs the other three checkers itself, reads the test counts from the
-JUnit XML, writes the verification record (§11.2), and exits non-zero unless every check passed.
+[--reused <report.xml>=<run>:<commit>:<tree>] … --build passed|failed [--out verification.json]`. It runs the other three checkers itself, reads the test counts from the
+JUnit XML, writes the verification record (§11.2), and exits non-zero unless every check passed. A report
+given with `--reused` was written by the run `<run>`, which tested `<tree>` at `<commit>`; when that
+report does not hold for HEAD (§11.1), it writes no record and exits 2.
+
+`reuse.mjs` runs as `node docs/tools/reuse.mjs <commit> <tree>`. It prints `same-tree` or
+`version-change` when the reports of a run that tested `<tree>` at `<commit>` hold for HEAD
+(§11.1), and otherwise prints why not and exits 1. CI uses it to decide which tests to run.
 
 
 ## 10. Adoption and updates
@@ -588,6 +595,7 @@ JUnit XML, writes the verification record (§11.2), and exits non-zero unless ev
 - **From 4.0 to 4.1:** no document changes. The checker warns until each document is on its map: add a `click` line for each documented node of the system diagram and of the `Overview` diagrams, and an edge for each pair of documents a scenario joins (§5.4). Optionally, review the documents and approve them (§5.6), commit `docs/MAP.md` (§5.7), and move flows across documents under `## Flows` (§5.4).
 - **From 4.x to 5.0:** set `scenario-levels` in `docs/README.md`, `[]` when no level runs the system as users meet it. When `docs/MAP.md` is committed, regenerate it. Give the test that walks each scenario the scenario's ID in its title, beside a statement the scenario names at that level, and remove any use case ID from a title; until each scenario is covered at the levels it requires, `check-results.mjs` reports errors and no release is possible, so a project stays on its version until that is done (§5.4). To see what is left before adopting, run the new checker on the project as it stands: `node <spec-workflow>/tools/check-results.mjs docs <level>=<report.xml> …`. Add `## Placement` and `## Testing and release` to `docs/README.md`, each a diagram or a sentence; until then, the checker warns (§5.4). The system diagram no longer has to link every document: optionally, move detail down and link it through the documents it links (§5.4).
 - **From 5.0 to 5.1:** no document changes. A scenario that names a new statement beside current ones is new, and requires no level until each statement it names is current (§5.4); `check-release.mjs` lists a scenario that became new since the baseline as `scenario new again` (§11.2).
+- **From 5.1 to 5.2:** no document changes. CI MAY reuse the reports of an earlier run instead of running their tests again (§11.1); `record.mjs --reused` checks that they hold, and the record lists them under `reused` (§11.2). Vendor `tools/reuse.mjs` with `--update`.
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
 ## 11. Integration and release
@@ -598,13 +606,25 @@ CI runs on every push to the main branch and on every pull request into it. A pu
 branch runs nothing. CI runs, in order: the documentation checker, the build, the tests (writing
 a JUnit XML report per level), and `record.mjs`, which runs the results and release checkers and writes the
 verification record. CI keeps the record as an artifact of the run. A push to the main branch runs
-every level. A pull request MAY defer the levels it cannot run (§6.2).
+every level, or reuses its reports. A pull request MAY defer the levels it cannot run (§6.2).
 
 - CI checks out the full history.
 - A pull request merges only when its checks passed on the exact result of the merge (required
   status checks, or a merge queue).
 - A commit pushed straight to the main branch is checked after it lands. Its verification record
   still gates the release (§11.4), so a failed check stops the release, not the push.
+- CI MAY reuse a JUnit report, of a level or of part of one, that an earlier run wrote, instead of
+  running its tests again, when the report holds for the commit under test. It holds when the
+  earlier run tested the same tree: the same content of every file, which git names by the tree
+  hash and which a merge commit keeps from the merge that its pull request tested. It also holds
+  when the commit under test differs from the commit the earlier run tested only by a version
+  change: a version manifest of which only the version changed (§11.4), a `CHANGELOG.md` added or
+  changed, or a changeset (`.changeset/*.md`) removed. A test whose outcome depends on the versions,
+  such as one that packs the packages, is not reused across a version change. A test against an
+  external service, such as a contract test, SHOULD run again: the service changes without a
+  commit. `reuse.mjs` decides whether a report holds, and `record.mjs --reused` checks it again
+  and lists the report in the record (§9, §11.2). The build and the checkers always run on the
+  commit under test.
 - CI pins every third-party step to an immutable version, such as a commit hash, not a movable tag.
 - Each CI job has only the permissions it needs.
 
@@ -615,7 +635,7 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
 ```json
 {
   "schema": 2,
-  "workflow": "5.1.0",
+  "workflow": "5.2.0",
   "commit": "<full commit hash>",
   "created": "2026-09-28T17:30:00.000Z",
   "checks": { "spec_check": "passed", "build": "passed", "tests": "passed", "test_traceability": "passed", "release_impact": "passed" },
@@ -631,6 +651,7 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
     "levels": { "unit": { "total": 101, "passed": 101, "failed": 0, "skipped": 0 }, "e2e": { "total": 23, "passed": 23, "failed": 0, "skipped": 0 } }
   },
   "deferred": [],
+  "reused": [{ "report": "reports/e2e/core.xml", "level": "e2e", "run": "4901127504", "commit": "<full commit hash>", "tree": "<full tree hash>", "basis": "same-tree" }],
   "releasable": true,
   "packages": [{ "name": "@genoacms/core", "version": "0.7.0", "released": false }]
 }
@@ -660,6 +681,10 @@ every level. A pull request MAY defer the levels it cannot run (§6.2).
   `scenario_levels` repeats so that a reader of the record sees when a project narrows it.
 - `carrying_ids` counts the tests whose title carries at least one statement ID. `levels` counts the
   tests of each level.
+- `reused` lists the reports that an earlier run wrote (§11.1): the report, by path from the
+  repository root, its level, the run that wrote it, the commit and tree that run tested, and the
+  basis on which the report holds, `same-tree` or `version-change`. It is empty when the run
+  reused nothing. A reused report counts as if this run had written it.
 - `deferred` lists the levels the run deferred. `releasable` is true when every check passed and no
   level was deferred.
 - `packages` lists every publishable package (§11.4). `released` says whether its version has a tag.
