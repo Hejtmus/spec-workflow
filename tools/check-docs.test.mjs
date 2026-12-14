@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { analyze, check, slug, parseFrontMatter } from './check-docs.mjs'
-import { BACKEND, COMPONENT, DEFAULT_KEYS, INDEX, OVERVIEW_DIAGRAM, RFC, USE_CASES, WORKFLOW, docsIndex, edit, project, removeProjects, withScenarioBody, withUseCases } from './fixtures.mjs'
+import { BACKEND, COMPONENT, DEFAULT_KEYS, INDEX, OVERVIEW_DIAGRAM, RFC, RFC_V5, USE_CASES, WORKFLOW, docsIndex, edit, project, removeProjects, withScenarioBody, withUseCases } from './fixtures.mjs'
 
 afterEach(removeProjects)
 
@@ -196,7 +196,7 @@ describe('check-docs', () => {
   })
 
   test('without audit-from, audits are not checked, and a warning says so', () => {
-    const index = docsIndex('levels: [unit, e2e]\nscenario-levels: [e2e]')
+    const index = docsIndex('levels: [unit, e2e]\ntwo-plane-from: 1\nscenario-levels: [e2e]')
     const root = project({ 'docs/README.md': index })
     const { ancestor } = gitRepository(root)
     writeFileSync(join(root, 'docs/rfcs/0001-cleanup.md'), edit(RFC, 'status: draft\ncommits: []', `status: implemented\ncommits: [${ancestor}]`))
@@ -550,5 +550,145 @@ describe('check-docs', () => {
   test('commits keep their text, even when they are all digits', () => {
     const { data } = parseFrontMatter(['---', 'number: 0012', 'depends: [3]', 'commits: [0123456, 1168253]', 'verified: 12345678901234567', 'reviewed: 0123456', '---'])
     assert.deepEqual(data, { number: 12, depends: [3], commits: ['0123456', '1168253'], verified: '12345678901234567', reviewed: '0123456' })
+  })
+
+  test('two-plane-from grandfathers v5.x RFCs and enforces Two-Plane from the cutoff on', () => {
+    const noCutoff = project({ 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1\nscenario-levels: [e2e]'), 'docs/rfcs/0001-cleanup.md': RFC_V5 })
+    assert.deepEqual(run(noCutoff).map(e => `${e.level}: ${e.rule}: ${e.message}`), ['warning: front-matter: two-plane-from is not set: Two-Plane RFC structure and readability are not checked (WORKFLOW §8.1)'])
+    for (const bad of ['soon', '0', '-1']) {
+      const invalid = project({ 'docs/README.md': docsIndex(`levels: [unit, e2e]\naudit-from: 1\ntwo-plane-from: ${bad}\nscenario-levels: [e2e]`) })
+      assert.deepEqual(rules(invalid), ['front-matter: two-plane-from must be an RFC number'])
+    }
+    const beforeCutoff = project({ 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1\ntwo-plane-from: 2\nscenario-levels: [e2e]'), 'docs/rfcs/0001-cleanup.md': RFC_V5 })
+    assert.deepEqual(rules(beforeCutoff), [])
+    const atCutoff = project({ 'docs/rfcs/0001-cleanup.md': RFC_V5 })
+    assert.ok(rules(atCutoff).some(r => r.startsWith('structure: ## sections must be exactly Summary, Specification, Non-goals, Critique, Implementation, Files, Tests, Steps, Verification')))
+    const earlyTwoPlane = project({ 'docs/README.md': docsIndex('levels: [unit, e2e]\naudit-from: 1\ntwo-plane-from: 5\nscenario-levels: [e2e]'), 'docs/rfcs/0001-cleanup.md': edit(RFC, 'Implements SEC-2 (XD1).', 'Updates `src/secrets.ts` for SEC-2.') })
+    assert.ok(rules(earlyTwoPlane).some(r => r.includes('Plane 1 (Summary) must not contain repository path')))
+    const legacyWithImpl = edit(edit(RFC, 'commit-subject: feat: clean up', 'commit-subject: feat: clean up\nsections: legacy'), 'Implements SEC-2 (XD1).', 'Updates `src/secrets.ts` for SEC-2.')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': legacyWithImpl })), [])
+  })
+
+  test('the worked example of a Two-Plane RFC conforms with the worked architecture example', () => {
+    const exampleArch = readFileSync(fileURLToPath(new URL('../templates/example-architecture.md', import.meta.url)), 'utf-8')
+    const exampleRfc = readFileSync(fileURLToPath(new URL('../templates/example-rfc.md', import.meta.url)), 'utf-8')
+    const root = project({
+      'docs/architecture/sign-in.md': exampleArch,
+      'docs/rfcs/0001-cleanup.md': null,
+      'docs/rfcs/0001-unlock.md': exampleRfc,
+      'docs/rfcs/README.md': '---\ntype: rfc-index\n---\n\n# RFCs\n\n| RFC | Title |\n| :-- | :-- |\n| [0001](0001-unlock.md) | Unlock a locked account |\n',
+      'tests/auth.unit.test.mjs': "test('AUTH-1: issues a token', () => {})\ntest('AUTH-4: locks after five failures', () => {})\n",
+      'tests/auth.e2e.test.mjs': "test('AUTH-1, AUTH-3: signs in and keeps the session', () => {})\ntest('AUTH-2: answers the same', () => {})\n"
+    })
+    assert.deepEqual(rules(root), [])
+    assert.deepEqual(run(root).filter(e => e.rule === 'readability'), [])
+  })
+
+  test('Plane 1 rejects repo paths, unlisted dirs, sentence-final/uppercase filenames, positional refs, and ID ranges', () => {
+    const badPath = edit(RFC, 'Implements SEC-2 (XD1).', 'Implements SEC-2 in `packages/core/src/secrets.ts`, `server/a.ts`, Secrets.TS., and `helper.svelte`.')
+    const pathEntries = errors(project({ 'docs/rfcs/0001-cleanup.md': badPath }))
+    assert.deepEqual(pathEntries.map(e => `${e.line}: ${e.rule}: ${e.message}`), [
+      "16: readability: Plane 1 (Summary) must not contain repository path 'packages/core/src/secrets.ts'; move to Plane 2 (WORKFLOW §8.1)",
+      "16: readability: Plane 1 (Summary) must not contain repository path 'server/a.ts'; move to Plane 2 (WORKFLOW §8.1)",
+      "16: readability: Plane 1 (Summary) must not name source file 'Secrets.TS'; move to Plane 2 (WORKFLOW §8.1)",
+      "16: readability: Plane 1 (Summary) must not name source file 'helper.svelte'; move to Plane 2 (WORKFLOW §8.1)"
+    ])
+    const declaredSource = trackedProject('custom', {
+      'custom/a.txt': 'ok\n',
+      'docs/rfcs/0001-cleanup.md': edit(RFC, 'Implements SEC-2 (XD1).', 'Touches `custom/module` for SEC-2.')
+    })
+    assert.deepEqual(rules(declaredSource), ["readability: Plane 1 (Summary) must not contain repository path 'custom/module'; move to Plane 2 (WORKFLOW §8.1)"])
+    const allowed = edit(RFC, 'Implements SEC-2 (XD1).', 'Runs on Node.js and Ember.js across e2e/integration and test/prod environments per [Secrets](../architecture/store/secrets.md) and https://example.com/app.js. Renames SEC-1 to SEC-2.\n\n```ts\nexport type Secret = string | null\n```')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': allowed })), [])
+    const positionalAndRanges = edit(RFC, 'SEC-2 becomes current.', "Matches SEC-1’s second row, 2nd row of SEC-1, rows 2-3 of SEC-1, second row in SEC-1, and the table's first two rows, covering SEC-1–SEC-2, SEC-1..SEC-2, SEC-1–2, XD1-XS1, and XD1 through XS1.")
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': positionalAndRanges })).sort(), [
+      "readability: bare ID range 'SEC-1..SEC-2' in Plane 1; name each rule with a short label (WORKFLOW §8.1)",
+      "readability: bare ID range 'SEC-1–2' in Plane 1; name each rule with a short label (WORKFLOW §8.1)",
+      "readability: bare ID range 'SEC-1–SEC-2' in Plane 1; name each rule with a short label (WORKFLOW §8.1)",
+      "readability: bare ID range 'XD1 through XS1' in Plane 1; name each rule with a short label (WORKFLOW §8.1)",
+      "readability: bare ID range 'XD1-XS1' in Plane 1; name each rule with a short label (WORKFLOW §8.1)",
+      "readability: positional spec reference '2nd row of SEC-1'; cite the rule by ID and short label instead (WORKFLOW §8.1)",
+      "readability: positional spec reference 'SEC-1’s second row'; cite the rule by ID and short label instead (WORKFLOW §8.1)",
+      "readability: positional spec reference 'rows 2-3 of SEC-1'; cite the rule by ID and short label instead (WORKFLOW §8.1)",
+      "readability: positional spec reference 'second row in SEC-1'; cite the rule by ID and short label instead (WORKFLOW §8.1)",
+      "readability: positional spec reference 'the table's first two rows'; cite the rule by ID and short label instead (WORKFLOW §8.1)"
+    ])
+    const uiTableProse = edit(RFC, 'SEC-2 becomes current.', 'The listing keeps its first column sticky and picks the first matching row.')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': uiTableProse })), [])
+    const planeTwoPaths = edit(RFC, '## Files\n\nNone.', '## Files\n\n| File | Change |\n| :-- | :-- |\n| `packages/core/src/secrets.ts` | Destroy expired versions in `helper.ts`. |')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': planeTwoPaths })), [])
+  })
+
+  test('HTML comments are stripped without letting inline code `<!--` hide the rest of the document', () => {
+    const inlineComment = edit(RFC, 'Implements SEC-2 (XD1).', 'Strips `<!--` tokens.\n\nTouches `src/secrets.ts`.')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': inlineComment })), ["readability: Plane 1 (Summary) must not contain repository path 'src/secrets.ts'; move to Plane 2 (WORKFLOW §8.1)"])
+    const multilineComment = edit(RFC, 'Implements SEC-2 (XD1).', '<!-- comment\nsrc/ignored.ts\n-->\nImplements SEC-2 (XD1).')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': multilineComment })), [])
+  })
+
+  test('table cells are capped at 35 words on Two-Plane RFCs and handle escaped pipes, code unions, and unmatched backticks', () => {
+    const longCell = new Array(36).fill('word').join(' ')
+    const badTable = edit(RFC, '## Files\n\nNone.', `## Files\n\n| File | Change |\n| :-- | :-- |\n| \`src/a.ts\` | ${longCell} |`)
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': badTable })), ['readability: table cell has 36 words (max 35); move schemas to fenced blocks or shorten prose (WORKFLOW §8.1)'])
+    const unionCell = edit(RFC, '## Files\n\nNone.', '## Files\n\n| File | Change |\n| :-- | :-- |\n| `src/a.ts` | Returns `string | null`, escapes \\| pipe, and keeps stray ` backtick. |')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': unionCell })), [])
+  })
+
+  test('prose density caps sentences, semicolons, and bullets and splits on lowercase starts, etc., and closing quotes/parens', () => {
+    const longSentence = `${new Array(36).fill('word').join(' ')}.`
+    const semiSentence = 'First clause; second clause; third clause.'
+    const longBullet = `- Word ${new Array(30).fill('word').join(' ')}. Word ${new Array(30).fill('word').join(' ')}.`
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': edit(RFC, 'SEC-2 becomes current.', longSentence) })), ['readability: sentence has 36 words (max 35); split or use a decision table (WORKFLOW §8.1)'])
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': edit(RFC, 'SEC-2 becomes current.', semiSentence) })), ['readability: sentence has 2 semicolons (max 1); break into separate sentences, steps, or a table (WORKFLOW §8.1)'])
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': edit(RFC, '- a', longBullet) })), ['readability: bullet has 62 words (max 60); split into shorter bullets or a table (WORKFLOW §8.1)'])
+    const splitEdgeCases = edit(
+      RFC,
+      'SEC-2 becomes current.',
+      `${new Array(20).fill('word').join(' ')} (e.g. retries, i.e. backoff, etc.). ${new Array(20).fill('word').join(' ')} "quoted." npm runs cleanly after etc. ${new Array(20).fill('word').join(' ')}.`
+    )
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': splitEdgeCases })), [])
+    const safeProse = edit(RFC, 'SEC-2 becomes current.', 'Returns `a; b; c` (i.e. retries vs. timeouts &amp; limits); no other format changes.')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': safeProse })), [])
+  })
+
+  test('Two-Plane Tests requires file-grouped Given/When/Then tables with defined statement IDs and <= 1 semicolon per cell', () => {
+    const goodTests = edit(RFC, '## Tests\n\nNone.', '## Tests\n\n### `src/secrets.test.ts` (unit)\n\n| Title | Given | When | Then |\n| :-- | :-- | :-- | :-- |\n| `SEC-2: destroys old versions` | — | Cleanup runs | Expired versions are deleted |')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': goodTests })), [])
+    const minimalGfm = edit(RFC, '## Tests\n\nNone.', '## Tests\n\n### `src/secrets.test.ts` (unit)\n\nTitle | Given | When | Then\n- | - | - | -\n`SEC-2: destroys old versions` | — | Cleanup runs | Expired versions are deleted')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': minimalGfm })), [])
+    const bulletTests = edit(RFC, '## Tests\n\nNone.', '## Tests\n\n- `src/secrets.test.ts` (unit) › `SEC-2: cleans up`: given x, when y, then z.')
+    assert.ok(rules(project({ 'docs/rfcs/0001-cleanup.md': bulletTests })).some(r => r.includes('Tests must group cases')))
+    const noneWithoutPeriod = edit(RFC, '## Tests\n\nNone.', '## Tests\n\nNone')
+    assert.ok(rules(project({ 'docs/rfcs/0001-cleanup.md': noneWithoutPeriod })).some(r => r.includes('Tests must group cases')))
+    const noTable = edit(RFC, '## Tests\n\nNone.', '## Tests\n\n### `src/secrets.test.ts` (unit)\n\nNo table here.')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': noTable })), ["readability: test group '`src/secrets.test.ts` (unit)' has no '| Title | Given | When | Then |' table (WORKFLOW §8.1)"])
+    const badLevel = edit(goodTests, '(unit)', '(smoke)')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': badLevel })), ["readability: test group level 'smoke' is not declared in docs/README.md levels"])
+    const badCols = edit(goodTests, '| Title | Given | When | Then |', '| Title | Assertion |')
+    assert.ok(rules(project({ 'docs/rfcs/0001-cleanup.md': badCols })).some(r => r.includes("must have columns '| Title | Given | When | Then |'")))
+    const emptyCell = edit(goodTests, '| — |', '| |')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': emptyCell })), ['readability: each Tests row must fill Title, Given, When, and Then (use — when Given is empty) (WORKFLOW §8.1)'])
+    const missingId = edit(goodTests, '`SEC-2: destroys old versions`', '`destroys old versions`')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': missingId })), ["readability: test title '`destroys old versions`' carries no defined statement ID (WORKFLOW §8.1)"])
+    const undeclaredId = edit(goodTests, '`SEC-2: destroys old versions`', '`SEC_999: destroys old versions`')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': undeclaredId })), ["readability: test title '`SEC_999: destroys old versions`' carries no defined statement ID (WORKFLOW §8.1)"])
+    const titleSemi = edit(goodTests, '`SEC-2: destroys old versions`', 'SEC-2: a; b; c')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': titleSemi })), ["readability: Tests 'Title' cell has 2 semicolons (max 1); keep one scenario per row (WORKFLOW §8.1)"])
+    const thenSemi = edit(goodTests, 'Expired versions are deleted', 'First case passes; second case passes; third case passes')
+    assert.deepEqual(rules(project({ 'docs/rfcs/0001-cleanup.md': thenSemi })), ["readability: Tests 'Then' cell has 2 semicolons (max 1); keep one scenario per row (WORKFLOW §8.1)"])
+  })
+
+  test('architecture documents report readability issues only as non-blocking warnings, without flagging Design narrative tables or non-conforming docs', () => {
+    const longCell = new Array(36).fill('word').join(' ')
+    const designTable = edit(COMPONENT, '| XF1 | A finding about SEC-1. | open |', `| XF1 | ${longCell} | open |`)
+    const specTableAndProse = edit(designTable, 'Old versions are destroyed.', `Old versions are destroyed; first clause; second clause; matches SEC-1's second row.\n\n| Case | Outcome |\n| :-- | :-- |\n| All | ${longCell} |`)
+    const legacyArch = `---\ntype: architecture\ntitle: Legacy\nconforms: false\n---\n\n# Legacy\n\n## Specification\n\nFirst; second; third.\n`
+    const root = project({ 'docs/architecture/store/secrets.md': specTableAndProse, 'docs/architecture/legacy.md': legacyArch })
+    assert.deepEqual(rules(root), [])
+    const warns = run(root).filter(e => e.level === 'warning' && e.rule === 'readability').map(e => e.message)
+    assert.equal(warns.length, 3)
+    assert.ok(warns.some(w => w.includes('table cell has 36 words')))
+    assert.ok(warns.some(w => w.includes('sentence has 3 semicolons')))
+    assert.ok(warns.some(w => w.includes("positional spec reference 'SEC-1's second row'")))
   })
 })

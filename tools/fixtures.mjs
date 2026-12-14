@@ -23,7 +23,7 @@ flowchart LR
 
 export const OVERVIEW_DIAGRAM = SYSTEM_DIAGRAM.replace('architecture/store/README.md', 'secrets.md')
 
-export const DEFAULT_KEYS = 'levels: [unit, e2e]\naudit-from: 1\nscenario-levels: [e2e]'
+export const DEFAULT_KEYS = 'levels: [unit, e2e]\naudit-from: 1\ntwo-plane-from: 1\nscenario-levels: [e2e]'
 
 /** docs/README.md with `keys` in its front matter, its system diagram, and `links`. */
 export const docsIndex = (keys = DEFAULT_KEYS, links = '[store](architecture/store/README.md), [rfcs](rfcs/README.md)') =>
@@ -131,6 +131,63 @@ None.
 `
 
 export const RFC = `---
+type: rfc
+number: 1
+title: Cleanup
+status: draft
+commits: []
+depends: []
+architecture: [store/secrets.md]
+commit-subject: feat: clean up
+---
+
+# RFC-0001: Cleanup
+
+## Summary
+
+Implements SEC-2 (XD1).
+
+## Specification
+
+SEC-2 becomes current.
+
+## Non-goals
+
+None.
+
+## Critique
+
+**Pros**
+- a
+
+**Cons & trade-offs**
+- b
+
+**Blindspots & missed edge cases**
+- c
+
+## Implementation
+
+None.
+
+## Files
+
+None.
+
+## Tests
+
+None.
+
+## Steps
+
+1. Do it.
+
+## Verification
+
+Run the tests.
+`
+
+export const RFC_V5 = `---
 type: rfc
 number: 1
 title: Cleanup

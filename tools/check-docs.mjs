@@ -14,7 +14,29 @@ import { pathToFileURL } from 'node:url'
 
 const SKIPPED_DIRS = new Set(['templates', 'tools'])
 const CATEGORIES = 'UDFSQJ'
-const RFC_SECTIONS = ['Summary', 'Files', 'Specification', 'Non-goals', 'Tests', 'Steps', 'Verification', 'Critique']
+const RFC_SECTIONS = ['Summary', 'Specification', 'Non-goals', 'Critique', 'Implementation', 'Files', 'Tests', 'Steps', 'Verification']
+const RFC_SECTIONS_V5 = ['Summary', 'Files', 'Specification', 'Non-goals', 'Tests', 'Steps', 'Verification', 'Critique']
+const PLANE_1_SECTIONS = ['Summary', 'Specification', 'Non-goals', 'Critique']
+const MAX_CELL_WORDS = 35
+const MAX_SENTENCE_WORDS = 35
+const MAX_BULLET_WORDS = 60
+const MAX_SEMICOLONS = 1
+const DEFAULT_SOURCE_DIRS = ['packages', 'src', 'apps', 'lib']
+const AMBIGUOUS_SOURCE_DIRS = ['test', 'tests', 'e2e']
+const CODE_FILE_EXT = 'ts|tsx|mts|cts|js|jsx|mjs|cjs|svelte|vue|css|scss|less|rs|go|cpp|hpp|java|kt|rb|php|sh'
+const KNOWN_JS_BRANDS = new Set([
+  'node.js', 'next.js', 'nuxt.js', 'vue.js', 'react.js', 'three.js', 'd3.js', 'chart.js', 'express.js', 'nest.js',
+  'solid.js', 'alpine.js', 'pdf.js', 'day.js', 'highlight.js', 'popper.js', 'moment.js', 'ember.js', 'backbone.js',
+  'pixi.js', 'p5.js', 'reveal.js', 'anime.js', 'babylon.js', 'leaflet.js', 'paper.js', 'fabric.js', 'tone.js',
+  'matter.js', 'phaser.js', 'preact.js', 'remix.js', 'astro.js', 'qwik.js', 'lit.js', 'htmx.js', 'stimulus.js',
+  'turbo.js', 'handlebars.js', 'mustache.js', 'lodash.js', 'underscore.js', 'luxon.js', 'knex.js', 'sequelize.js',
+  'prisma.js', 'mongoose.js', 'fastify.js', 'koa.js', 'hapi.js', 'sails.js', 'meteor.js', 'electron.js', 'esbuild.js',
+  'rollup.js', 'parcel.js', 'vite.js'
+])
+const ABBREVIATIONS = /\b(e\.g|i\.e|vs|cf|approx|incl|fig|Dr|Mr|Ms)\./gi
+const ETC_MID_SENTENCE = /\b(etc)\.(?=\s+[a-z])/gi
+const TEST_GROUP_HEADING = /^`([^`]+)`\s+\(([^)]+)\)$/
+const TEST_COLUMNS = ['title', 'given', 'when', 'then']
 const PARTS = ['Design', 'Specification']
 const DESIGN_SECTIONS = {
   architecture: ['Role', 'Decisions', 'Findings', 'History', 'Verification'],
@@ -23,7 +45,7 @@ const DESIGN_SECTIONS = {
 const CRITIQUE_PARAGRAPHS = ['**Pros**', '**Cons & trade-offs**', '**Blindspots & missed edge cases**']
 const KEYS = {
   workflow: { required: ['version'], optional: [] },
-  'docs-index': { required: ['workflow', 'levels', 'scenario-levels'], optional: ['sources', 'audit-from', 'prefix'] },
+  'docs-index': { required: ['workflow', 'levels', 'scenario-levels'], optional: ['sources', 'audit-from', 'two-plane-from', 'prefix'] },
   architecture: { required: ['title', 'codes', 'verified'], optional: ['prefix', 'conforms', 'reviewed'] },
   'architecture-index': { required: ['title', 'prefix', 'codes', 'verified'], optional: ['conforms', 'reviewed'] },
   'rfc-index': { required: [], optional: [] },
@@ -248,6 +270,16 @@ function auditFrom (docs, report) {
   return from
 }
 
+/** The `two-plane-from` of docs/README.md (WORKFLOW §8.1); `null` when Two-Plane RFC enforcement is not set. */
+function twoPlaneFrom (docs, report) {
+  const index = docs.find(d => d.front?.type === 'docs-index')
+  if (index === undefined) return null
+  const from = index.front['two-plane-from']
+  if (from === undefined) { report.warning(index.path, 1, 'front-matter', 'two-plane-from is not set: Two-Plane RFC structure and readability are not checked (WORKFLOW §8.1)'); return null }
+  if (!Number.isInteger(from) || from < 1) { report.error(index.path, 1, 'front-matter', 'two-plane-from must be an RFC number'); return null }
+  return from
+}
+
 /** The `scenario-levels` of docs/README.md (WORKFLOW §5.4); `null` when statements are not checked against scenarios. */
 function scenarioLevels (docs, levels, report) {
   const index = docs.find(d => d.front?.type === 'docs-index')
@@ -305,9 +337,17 @@ function checkStructure (doc, report) {
   return parts
 }
 
-function checkRfcSections (doc, report) {
+const hasImplementationSection = (doc) => doc.headings.some(h => h.level === 2 && h.text === 'Implementation')
+
+function isTwoPlaneRfc (doc, from) {
+  if (doc.front.sections === 'legacy') return false
+  return (from !== null && Number.isInteger(doc.front.number) && doc.front.number >= from) || hasImplementationSection(doc)
+}
+
+function checkRfcSections (doc, twoPlane, report) {
+  const expected = twoPlane ? RFC_SECTIONS : RFC_SECTIONS_V5
   const found = doc.headings.filter(h => h.level === 2)
-  if (found.map(h => h.text).join('|') !== RFC_SECTIONS.join('|')) report.error(doc.path, (found[0]?.line ?? 0) + 1, 'structure', `## sections must be exactly ${RFC_SECTIONS.join(', ')}`)
+  if (found.map(h => h.text).join('|') !== expected.join('|')) report.error(doc.path, (found[0]?.line ?? 0) + 1, 'structure', `## sections must be exactly ${expected.join(', ')}`)
 }
 
 function checkRfcCritique (doc, report) {
@@ -1229,8 +1269,313 @@ function checkAudit (doc, definitions, from, report) {
   if (required && (audit ?? []).length === 0) report.error(doc.path, 1, 'rfc', 'an implemented RFC names its falsification audit in audit (WORKFLOW §8.2)')
 }
 
+// ─── Readability ────────────────────────────────────────────────────────────
+
+/** Blank out HTML comments (`<!-- ... -->`) outside inline code spans while keeping line count unchanged. */
+function withoutHtmlComments (lines) {
+  let inComment = false
+  return lines.map(line => {
+    let out = ''
+    let codeTicks = 0
+    for (let i = 0; i < line.length;) {
+      if (!inComment && line[i] === '`') {
+        let run = 1
+        while (line[i + run] === '`') run++
+        if (codeTicks === 0) codeTicks = run
+        else if (codeTicks === run) codeTicks = 0
+        out += line.slice(i, i + run)
+        i += run
+        continue
+      }
+      if (codeTicks === 0 && !inComment && line.startsWith('<!--', i)) { inComment = true; i += 4 } else if (inComment && line.startsWith('-->', i)) { inComment = false; i += 3 } else { if (!inComment) out += line[i]; i++ }
+    }
+    return out
+  })
+}
+
+const stripMarkdownLinkUrls = (text) => text.replace(/\[([^\]]+)\]\((?:<[^<>\n]+>|[^)\s]+)\)/g, '$1')
+const stripHtmlEntities = (text) => text.replace(/&(?:#x?[0-9a-f]+|[a-z]+);/gi, '')
+const countWords = (text) => stripMarkdownLinkUrls(text).replace(/`+/g, ' ').split(/\s+/).filter(Boolean).length
+
+/** Replaces inline code spans with placeholder words so punctuation inside code never counts as prose punctuation. */
+function neutralizeInlineCode (text) {
+  return text.replace(/(`+)([\s\S]*?)\1/g, (_, _ticks, inner) => {
+    const words = inner.trim().split(/\s+/).filter(Boolean).length
+    return words === 0 ? '' : new Array(words).fill('CODE').join(' ')
+  })
+}
+
+const countProseSemicolons = (text) => (stripHtmlEntities(neutralizeInlineCode(stripMarkdownLinkUrls(text))).match(/;/g) ?? []).length
+
+/** Splits a Markdown table row into trimmed cells, respecting `\|` escapes and matched inline code spans. */
+function splitTableCells (line) {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '')
+  const cells = []
+  let current = ''
+  let codeTicks = 0
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i]
+    if (ch === '\\' && codeTicks === 0 && trimmed[i + 1] === '|') { current += '|'; i++; continue }
+    if (ch === '`') {
+      let run = 1
+      while (trimmed[i + run] === '`') run++
+      const ticks = trimmed.slice(i, i + run)
+      if (codeTicks === 0) {
+        if (trimmed.indexOf(ticks, i + run) >= 0) codeTicks = run
+      } else if (codeTicks === run) {
+        codeTicks = 0
+      }
+      current += ticks
+      i += run - 1
+      continue
+    }
+    if (ch === '|' && codeTicks === 0) { cells.push(current.trim()); current = ''; continue }
+    current += ch
+  }
+  cells.push(current.trim())
+  return cells
+}
+
+const isSeparatorRow = (cells) => cells.length > 0 && cells.every(c => /^:?-{1,}:?$/.test(c))
+
+/** Reports table cells exceeding MAX_CELL_WORDS (WORKFLOW §8.1). */
+function checkTableCellWords (doc, lines, startLine, severity, report) {
+  const emit = severity === 'error' ? report.error : report.warning
+  lines.forEach((line, i) => {
+    if (!line.trimStart().startsWith('|')) return
+    const cells = splitTableCells(line)
+    if (isSeparatorRow(cells)) return
+    for (const cell of cells) {
+      const words = countWords(cell)
+      if (words > MAX_CELL_WORDS) emit(doc.path, startLine + i + 1, 'readability', `table cell has ${words} words (max ${MAX_CELL_WORDS}); move schemas to fenced blocks or shorten prose (WORKFLOW §8.1)`)
+    }
+  })
+}
+
+const isSkippedProseLine = (trimmed) =>
+  trimmed === '' || /^#{1,6}\s/.test(trimmed) || trimmed.startsWith('|') ||
+  /^- (Test|Level|State):/.test(trimmed) || CRITIQUE_PARAGRAPHS.includes(trimmed) || /^[-*_]{3,}$/.test(trimmed)
+
+/** Groups prose lines into paragraph and bullet units with their starting 0-based line index. */
+function proseUnits (lines) {
+  const units = []
+  let current = null
+  const flush = () => { if (current !== null) { units.push(current); current = null } }
+  lines.forEach((raw, i) => {
+    const trimmed = raw.trim().replace(/^>\s?/, '')
+    if (isSkippedProseLine(trimmed)) { flush(); return }
+    const bullet = /^(?:[-*+]|\d+\.)\s+(.*)$/.exec(trimmed)
+    if (bullet !== null) { flush(); current = { kind: 'bullet', text: bullet[1], line: i }; return }
+    if (current === null) current = { kind: 'paragraph', text: trimmed, line: i }
+    else current.text += ` ${trimmed}`
+  })
+  flush()
+  return units
+}
+
+/** Splits a prose unit into sentences without splitting on inline code or common abbreviations. */
+function sentencesOf (text) {
+  const clean = stripHtmlEntities(neutralizeInlineCode(stripMarkdownLinkUrls(text)))
+  const protectedText = clean.replace(ABBREVIATIONS, (_, abbr) => `${abbr}\u0000`).replace(ETC_MID_SENTENCE, (_, abbr) => `${abbr}\u0000`)
+  return protectedText.split(/(?<=[.!?]["')]*)\s+(?=\S)/).map(s => s.replaceAll('\u0000', '.').trim()).filter(Boolean)
+}
+
+/** Reports over-dense sentences and bullets (WORKFLOW §8.1). */
+function checkProseDensity (doc, lines, startLine, { checkWords, severity }, report) {
+  const emit = severity === 'error' ? report.error : report.warning
+  for (const unit of proseUnits(lines)) {
+    if (checkWords && unit.kind === 'bullet') {
+      const words = countWords(unit.text)
+      if (words > MAX_BULLET_WORDS) emit(doc.path, startLine + unit.line + 1, 'readability', `bullet has ${words} words (max ${MAX_BULLET_WORDS}); split into shorter bullets or a table (WORKFLOW §8.1)`)
+    }
+    for (const sentence of sentencesOf(unit.text)) {
+      if (checkWords) {
+        const words = sentence.split(/\s+/).filter(Boolean).length
+        if (words > MAX_SENTENCE_WORDS) emit(doc.path, startLine + unit.line + 1, 'readability', `sentence has ${words} words (max ${MAX_SENTENCE_WORDS}); split or use a decision table (WORKFLOW §8.1)`)
+      }
+      const semicolons = (sentence.match(/;/g) ?? []).length
+      if (semicolons > MAX_SEMICOLONS) emit(doc.path, startLine + unit.line + 1, 'readability', `sentence has ${semicolons} semicolons (max ${MAX_SEMICOLONS}); break into separate sentences, steps, or a table (WORKFLOW §8.1)`)
+    }
+  }
+}
+
+function idOrStatementPattern (ids) {
+  const parts = []
+  if (ids.prefixes.size > 0) parts.push(idPattern(ids.prefixes))
+  if (ids.codes.size > 0) parts.push(`(?:${[...ids.codes].sort((a, b) => b.length - a.length).join('|')})-\\d+`)
+  return parts.length === 0 ? null : `(?:${parts.join('|')})`
+}
+
+/** Reports positional cross-references to spec IDs or spec tables (WORKFLOW §8.1). */
+function checkPositionalRefs (doc, lines, startLine, ids, severity, report) {
+  const emit = severity === 'error' ? report.error : report.warning
+  const ref = idOrStatementPattern(ids)
+  const ord = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|\\d+(?:st|nd|rd|th))'
+  const num = '(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)'
+  const patterns = [new RegExp(`\\bthe\\s+table['’]s\\s+${ord}\\s+(?:\\w+\\s+)?(?:rows?|columns?)\\b`, 'gi')]
+  if (ref !== null) {
+    patterns.push(
+      new RegExp(`(?<![A-Za-z0-9-])${ref}['’]s\\s+${ord}\\s+(?:\\w+\\s+)?(?:rows?|columns?|bullets?|items?|paragraphs?|lines?)\\b`, 'gi'),
+      new RegExp(`\\b${ord}\\s+(?:\\w+\\s+)?(?:rows?|columns?|bullets?)\\s+(?:of|in)\\s+${ref}(?![A-Za-z0-9])`, 'gi'),
+      new RegExp(`\\b(?:rows?|columns?|bullets?)\\s+${num}(?:\\s*(?:[-–—]|to)\\s*${num})?\\s+(?:of|in)\\s+${ref}(?![A-Za-z0-9])`, 'gi')
+    )
+  }
+  lines.forEach((line, i) => {
+    const clean = stripMarkdownLinkUrls(line)
+    for (const pattern of patterns) {
+      for (const [match] of clean.matchAll(pattern)) emit(doc.path, startLine + i + 1, 'readability', `positional spec reference '${match}'; cite the rule by ID and short label instead (WORKFLOW §8.1)`)
+    }
+  })
+}
+
+const RENAME_LEAD = /\b(?:rename|renames|renamed|from|map|maps|mapped|move|moves|moved|migrate|migrates|migrated|change|changes|changed|replace|replaces|replaced|update|updates|updated|convert|converts|converted)\s+$/i
+
+/** Reports bare ID range chains (`NU13 to NU17`, `OF1–OF4`, `SEC-1..SEC-4`, `SEC-1–4`) in Plane 1 (WORKFLOW §8.1). */
+function checkIdRanges (doc, lines, startLine, ids, report) {
+  const ref = idOrStatementPattern(ids)
+  if (ref === null) return
+  const range = new RegExp(`(?<![A-Za-z0-9-])(${ref})\\s*(?:[–—]|\\.\\.|\\b(?:to|through)\\b)\\s*(${ref})(?![A-Za-z0-9])`, 'g')
+  const hyphenRange = new RegExp(`(?<![A-Za-z0-9-])(${ref})-(${ref})(?![A-Za-z0-9])`, 'g')
+  const shortStmt = ids.codes.size > 0 ? new RegExp(`(?<![A-Za-z0-9-])((?:${[...ids.codes].sort((a, b) => b.length - a.length).join('|')})-\\d+)\\s*(?:[–—]|\\.\\.)\\s*\\d+(?![A-Za-z0-9])`, 'g') : null
+  lines.forEach((line, i) => {
+    const clean = stripMarkdownLinkUrls(line)
+    const reportRange = (match) => report.error(doc.path, startLine + i + 1, 'readability', `bare ID range '${match}' in Plane 1; name each rule with a short label (WORKFLOW §8.1)`)
+    for (const m of clean.matchAll(range)) {
+      if (/\bto\b/.test(m[0]) && RENAME_LEAD.test(clean.slice(0, m.index))) continue
+      reportRange(m[0])
+    }
+    for (const m of clean.matchAll(hyphenRange)) reportRange(m[0])
+    if (shortStmt !== null) for (const m of clean.matchAll(shortStmt)) reportRange(m[0])
+  })
+}
+
+const stripUrls = (text) => text.replace(/https?:\/\/\S+/gi, '')
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Plane 1 (`Summary`, `Specification`, `Non-goals`, `Critique`) must stay free of repo paths, code files, positional refs, and ID ranges (WORKFLOW §8.1). */
+function checkPlaneOnePurity (doc, cleanLines, context, report) {
+  const declaredDirs = context.sources.map(s => s.replace(/^\/+|\/+$/g, '')).filter(s => s !== '' && s !== '.')
+  const strictDirs = [...new Set([...DEFAULT_SOURCE_DIRS, ...declaredDirs.filter(d => !AMBIGUOUS_SOURCE_DIRS.includes(d))])].sort((a, b) => b.length - a.length)
+  const ambigDirs = [...new Set([...AMBIGUOUS_SOURCE_DIRS, ...declaredDirs.filter(d => AMBIGUOUS_SOURCE_DIRS.includes(d))])].sort((a, b) => b.length - a.length)
+  const seg = '[A-Za-z0-9_.@()[\\]-]+'
+  const strictPath = new RegExp(`(?:^|[\\s\`('"\\[])(?:\\.\\/)?((?:${strictDirs.map(escapeRegex).join('|')})\\/${seg}(?:\\/${seg})*)`, 'g')
+  const ambigPath = new RegExp(`(?:^|[\\s\`('"\\[])(?:\\.\\/)?((?:${ambigDirs.map(escapeRegex).join('|')})\\/(?:${seg}\\/${seg}(?:\\/${seg})*|${seg}\\.[A-Za-z0-9]{1,8}))`, 'g')
+  const pathCodeFile = new RegExp(`(?:^|[\\s\`('"\\[])(?:\\.\\/)?((?:${seg}\\/)+${seg}\\.(?:${CODE_FILE_EXT}|c|h))(?![A-Za-z0-9_]|\\.[A-Za-z0-9_])`, 'gi')
+  const bareCodeFile = new RegExp(`(?<![A-Za-z0-9_/-])([A-Za-z0-9_[\\]().-]+\\.(?:${CODE_FILE_EXT}))(?![A-Za-z0-9_]|\\.[A-Za-z0-9_])`, 'gi')
+  const stripAndReportPath = (text, regex, line, name) => text.replace(regex, (full, rawPath) => {
+    const path = rawPath.replace(/\.+$/, '')
+    report.error(doc.path, line, 'readability', `Plane 1 (${name}) must not contain repository path '${path}'; move to Plane 2 (WORKFLOW §8.1)`)
+    return full.slice(0, full.length - rawPath.length)
+  })
+  for (const name of PLANE_1_SECTIONS) {
+    const heading = sectionOf(doc, 2, name)
+    if (heading === undefined) continue
+    const { start, end } = sectionLines(doc, heading)
+    const slice = cleanLines.slice(start, end)
+    slice.forEach((line, i) => {
+      const lineNo = start + i + 1
+      let text = stripUrls(stripMarkdownLinkUrls(line))
+      text = stripAndReportPath(text, strictPath, lineNo, name)
+      text = stripAndReportPath(text, ambigPath, lineNo, name)
+      text = stripAndReportPath(text, pathCodeFile, lineNo, name)
+      for (const [, file] of text.matchAll(bareCodeFile)) {
+        if (KNOWN_JS_BRANDS.has(file.toLowerCase())) continue
+        report.error(doc.path, lineNo, 'readability', `Plane 1 (${name}) must not name source file '${file}'; move to Plane 2 (WORKFLOW §8.1)`)
+      }
+    })
+    checkPositionalRefs(doc, slice, start, context.ids, 'error', report)
+    checkIdRanges(doc, slice, start, context.ids, report)
+  }
+}
+
+/** Parses Markdown tables inside `lines` (offset `start`), returning `{ line, headers, rows }`. */
+function parseTables (lines, start) {
+  const tables = []
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].includes('|')) continue
+    if (i + 1 >= lines.length || !lines[i + 1].includes('|') || !isSeparatorRow(splitTableCells(lines[i + 1]))) continue
+    const headers = splitTableCells(lines[i])
+    const rows = []
+    let j = i + 2
+    while (j < lines.length && lines[j].trim() !== '' && lines[j].includes('|')) { rows.push({ line: start + j, cells: splitTableCells(lines[j]) }); j++ }
+    tables.push({ line: start + i, headers, rows })
+    i = j - 1
+  }
+  return tables
+}
+
+function checkTestTable (doc, group, table, definedStatements, report) {
+  const names = table.headers.map(h => h.toLowerCase())
+  if (names.join('|') !== TEST_COLUMNS.join('|')) {
+    report.error(doc.path, table.line + 1, 'readability', `Tests table under '${group.text}' must have columns '| Title | Given | When | Then |' (WORKFLOW §8.1)`)
+    return
+  }
+  if (table.rows.length === 0) report.error(doc.path, table.line + 1, 'readability', `Tests table under '${group.text}' has no test rows (WORKFLOW §8.1)`)
+  for (const row of table.rows) {
+    if (row.cells.length !== 4 || row.cells.some(c => c === '')) {
+      report.error(doc.path, row.line + 1, 'readability', 'each Tests row must fill Title, Given, When, and Then (use — when Given is empty) (WORKFLOW §8.1)')
+      continue
+    }
+    const [title, given, when, then] = row.cells
+    if (definedStatements.length > 0 && !definedStatements.some(re => re.test(title))) report.error(doc.path, row.line + 1, 'readability', `test title '${title}' carries no defined statement ID (WORKFLOW §8.1)`)
+    for (const [col, value] of [['Title', title], ['Given', given], ['When', when], ['Then', then]]) {
+      const semicolons = countProseSemicolons(value)
+      if (semicolons > MAX_SEMICOLONS) report.error(doc.path, row.line + 1, 'readability', `Tests '${col}' cell has ${semicolons} semicolons (max ${MAX_SEMICOLONS}); keep one scenario per row (WORKFLOW §8.1)`)
+    }
+  }
+}
+
+/** `## Tests` in a Two-Plane RFC groups tests under `### \`<file>\` (<level>)` with `| Title | Given | When | Then |` tables (WORKFLOW §8.1). */
+function checkRfcTests (doc, cleanLines, context, report) {
+  const tests = sectionOf(doc, 2, 'Tests')
+  if (tests === undefined) return
+  const { start, end } = sectionLines(doc, tests)
+  const slice = cleanLines.slice(start, end)
+  const nonEmpty = slice.map(l => l.trim()).filter(Boolean)
+  if (nonEmpty.length === 1 && nonEmpty[0] === 'None.') return
+  const groups = childrenOf(doc, tests, 3)
+  if (groups.length === 0) return report.error(doc.path, tests.line + 1, 'readability', "Tests must group cases under '### `<file>` (<level>)' subheadings with a '| Title | Given | When | Then |' table, or say 'None.' (WORKFLOW §8.1)")
+  slice.forEach((line, i) => {
+    if (/^\s*[-*+]\s+/.test(line) && !(line.includes('|') && isSeparatorRow(splitTableCells(line)))) {
+      report.error(doc.path, start + i + 1, 'readability', "Tests must use '| Title | Given | When | Then |' tables, not bullet lists (WORKFLOW §8.1)")
+    }
+  })
+  const definedStatements = [...context.statements.values()].filter(s => s.state !== 'removed').map(s => idToken(s.id))
+  for (const group of groups) {
+    const match = TEST_GROUP_HEADING.exec(group.text)
+    if (match === null) report.error(doc.path, group.line + 1, 'readability', `test group heading '${group.text}' must be '\`<file>\` (<level>)' (WORKFLOW §8.1)`)
+    else if (context.levels !== null && !context.levels.includes(match[2])) report.error(doc.path, group.line + 1, 'readability', `test group level '${match[2]}' is not declared in docs/README.md levels`)
+    const range = sectionLines(doc, group)
+    const tables = parseTables(cleanLines.slice(range.start, range.end), range.start)
+    if (tables.length === 0) report.error(doc.path, group.line + 1, 'readability', `test group '${group.text}' has no '| Title | Given | When | Then |' table (WORKFLOW §8.1)`)
+    for (const table of tables) checkTestTable(doc, group, table, definedStatements, report)
+  }
+}
+
+function checkRfcReadability (doc, context, report) {
+  const cleanLines = withoutHtmlComments(doc.lines)
+  checkPlaneOnePurity(doc, cleanLines, context, report)
+  checkTableCellWords(doc, cleanLines, 0, 'error', report)
+  checkProseDensity(doc, cleanLines, 0, { checkWords: true, severity: 'error' }, report)
+  checkRfcTests(doc, cleanLines, context, report)
+}
+
+function checkArchitectureReadability (doc, ids, report) {
+  const cleanLines = withoutHtmlComments(doc.lines)
+  const spec = sectionOf(doc, 2, 'Specification')
+  if (spec !== undefined) {
+    const { start, end } = sectionLines(doc, spec)
+    const slice = cleanLines.slice(start, end)
+    checkTableCellWords(doc, slice, start, 'warning', report)
+    checkProseDensity(doc, slice, start, { checkWords: false, severity: 'warning' }, report)
+  }
+  checkPositionalRefs(doc, cleanLines, 0, ids, 'warning', report)
+}
+
 function checkRfc (doc, context, report) {
-  if (doc.front.sections !== 'legacy') { checkRfcSections(doc, report); checkRfcCritique(doc, report) }
+  const twoPlane = isTwoPlaneRfc(doc, context.twoPlaneFrom)
+  if (doc.front.sections !== 'legacy') { checkRfcSections(doc, twoPlane, report); checkRfcCritique(doc, report) }
+  if (twoPlane) checkRfcReadability(doc, context, report)
   checkChanges(doc, context.statements, report)
   checkAudit(doc, context.definitions, context.auditFrom, report)
   checkCommits(doc, report)
@@ -1259,9 +1604,12 @@ function analyze (docsDirArg) {
   const withoutScenario = checkScenarioCoverage(statements, useCases, declaredScenarioLevels, report)
   for (const index of docs.filter(d => d.front?.type === 'docs-index')) { checkSystemDiagram(index, report); checkViews(index, report); checkGlossary(index, report) }
   const codes = declaredCodes(docs)
-  checkSourceReferences(root, docsDir, sourcesOf(docs, root, report), { prefixes, definitions, statements, codes: codes.conforming }, report)
-  const rfcContext = { statements, definitions, auditFrom: auditFrom(docs, report) }
+  const sources = sourcesOf(docs, root, report)
+  const ids = { prefixes, definitions, statements, codes: codes.conforming }
+  checkSourceReferences(root, docsDir, sources, ids, report)
+  const rfcContext = { statements, definitions, auditFrom: auditFrom(docs, report), twoPlaneFrom: twoPlaneFrom(docs, report), sources, ids, levels }
   for (const doc of docs.filter(d => d.front?.type === 'rfc')) checkRfc(doc, rfcContext, report)
+  for (const doc of docs.filter(conforms)) checkArchitectureReadability(doc, ids, report)
   checkRfcIndex(docs, report)
   checkRfcNumbers(docs, report)
   for (const doc of docs.filter(hasCheckedDiagrams)) for (const diagram of doc.diagrams) checkDiagram(doc, diagram, report)
