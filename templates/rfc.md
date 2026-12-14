@@ -13,55 +13,36 @@ commit-subject: <type(scope): subject>
 
 # RFC-<NNNN>: <Title>
 
+<!-- Plane 1 — Behavior & Decisions (Human Review Surface).
+     Stop here to review 100% of observable behavior, DX, boundaries, and trade-offs.
+     KEEP IN PLANE 1: high-value concrete fenced snippets (before/after usage, authoring syntax,
+     public types, schemas, payloads) — never paraphrase a clear usage snippet into abstract prose.
+     FORBIDDEN IN PLANE 1: internal repo file paths, source filenames/extensions (.ts, .js, .svelte),
+     internal helper names, mock/harness details, positional spec refs, bare ID ranges. -->
+
 ## Summary
 
-The problem, with the findings it fixes, and the change in a few numbered points.
-
-## Files
-
-**Modify or create only:**
-
-| File | Change |
-| :-- | :-- |
+The problem, the findings it fixes with short labels, and the behavioral outcome. Keep this first
+paragraph concise: release notes copy it verbatim (WORKFLOW §11.4). Follow with a short before/after
+fenced snippet when it clarifies the change immediately.
 
 ## Specification
 
-The target state, by statement: which statements are added, changed or removed, and their exact
-new text. `changes` in the front matter classifies each change and removal (WORKFLOW §11.3). Then
-everything the implementer needs: signatures, types, error messages, defaults. A change to the
-system's structure or to a scenario shows the target diagram, with what changes marked (WORKFLOW §5.4).
+Exact normative text of each statement added, changed, or removed. `changes` in the front matter
+classifies each change and removal (WORKFLOW §11.3). Use decision tables
+(`Case | Condition | Outcome`) for branching rules, fenced code blocks for public contracts,
+schemas, or concrete usage examples, and `ID (short label)` for cross-references. Show target
+Mermaid diagrams with changes marked when structure or a scenario changes (WORKFLOW §5.4).
+
+#### <CODE>-1 · <Short title>
+
+| Case | Condition | Outcome |
+| :-- | :-- | :-- |
+| <Case> | <Condition> | <Outcome> |
 
 ## Non-goals
 
-- What is explicitly out of scope, so the implementer does not touch it.
-
-## Tests
-
-Each test by file, level and exact title, the title carrying the statement IDs it checks, and the ID of
-the scenario it walks if any, and its assertion as *given / when / then*, in terms of behavior. The author reviews these descriptions, not the test
-code.
-
-- `<test file>` (<level>) › `<CODE>-1: <title>`: given …, when …, then ….
-- `<test file>` (e2e) › `<PREFIX>J1a, <CODE>-1: <title>`: given …, when …, then ….
-
-## Steps
-
-1. Baseline: the current test counts and check results.
-2. Tests: written from the Specification and this RFC, marked as expected failures, and committed
-   before the code, SHOULD be by an agent session that has not seen the implementation.
-3. …: the implementation removes the expected-failure markers and changes no assertion.
-4. Run §Verification, and set `status: auditing` with `commits`.
-5. Audit: findings amend this RFC, through steps 2 to 4 again; then `status: implemented` with `audit`.
-
-## Verification
-
-```bash
-# commands, each with its expected output below
-```
-
-A falsification audit of each statement this RFC adds or changes (WORKFLOW §6.3), by an agent that
-did not write the code, recorded as a Verification entry and named in `audit`. Until it finds nothing
-open, this RFC is `auditing`, and its findings are fixed by amending it (WORKFLOW §8.2).
+- What is explicitly out of scope so the implementer does not touch it.
 
 ## Critique
 
@@ -73,3 +54,51 @@ open, this RFC is `auditing`, and its findings are fixed by amending it (WORKFLO
 
 **Blindspots & missed edge cases**
 - …
+
+<!-- Plane 2 — Implementation & Proof (Agent Blueprint).
+     Caps: table cell ≤ 35 words, prose sentence ≤ 35 words and ≤ 1 semicolon, bullet ≤ 60 words. -->
+
+## Implementation
+
+Verbatim fenced code blocks (`ts`, `json`, etc.) for *internal* contracts, private helper
+signatures, exact internal error strings, and wiring notes that do not belong in Plane 1, or `None.`
+when `## Specification` is complete on its own.
+
+## Files
+
+**Modify or create only:**
+
+| File | Change |
+| :-- | :-- |
+| `<path/to/file>` | Concise summary of the change (≤ 35 words). |
+
+## Tests
+
+Group tests by file and declared level, with one scenario per row (`—` when `Given` is empty), or
+`None.` when no test changes.
+
+### `<path/to/file.test.ts>` (<level>)
+
+| Title | Given | When | Then |
+| :-- | :-- | :-- | :-- |
+| `<CODE>-1: <title>` | <precondition or —> | <action> | <observable outcome> |
+
+## Steps
+
+1. Baseline: record current test counts and check results.
+2. Tests: write the tests above from the Specification and this RFC as expected failures, and commit
+   them before the code; SHOULD be by an agent session that has not seen the implementation.
+3. Implementation: remove expected-failure markers without changing assertions.
+4. Run §Verification, update the architecture document to current, and set `status: auditing` with `commits`.
+5. Audit: fix findings by amending this RFC through steps 2 to 4, then set `status: implemented` with `audit`.
+
+## Verification
+
+```bash
+# commands, each with its expected output below
+```
+
+Run a falsification audit on each statement added or changed, and a scenario audit on each scenario
+added or changed (WORKFLOW §6.3), by an agent that did not write the code. Record the audit as a
+Verification entry and name it in `audit`. Until the audit finds nothing open, this RFC stays
+`auditing` and its findings are fixed by amending it (WORKFLOW §8.2).

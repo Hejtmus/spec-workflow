@@ -1,6 +1,6 @@
 ---
 type: workflow
-version: 5.2.0
+version: 5.3.0
 ---
 
 # Spec Workflow
@@ -98,7 +98,7 @@ Every document starts with front matter: `---` lines around `key: value` pairs. 
 
 | `type` | Keys |
 | :-- | :-- |
-| `docs-index` | `workflow`: the version of this file that the project follows; `levels`: the test levels of the project, such as `[unit, integration, e2e]` (§6.2); `sources`: the directories, from the repository root, whose files are checked for references (§6.4); `audit-from`: the number of the first RFC whose `audit` is required (§8.2); `scenario-levels`, required: the levels whose statements scenarios name, `[]` for none (§5.4); `prefix`: the ID prefix of the flows across documents under `## Flows` (§5.4) |
+| `docs-index` | `workflow`: the version of this file that the project follows; `levels`: the test levels of the project, such as `[unit, integration, e2e]` (§6.2); `sources`: the directories, from the repository root, whose files are checked for references (§6.4); `audit-from`: the number of the first RFC whose `audit` is required (§8.2); `two-plane-from`: the number of the first RFC that uses the Two-Plane structure and readability rules (§8.1); `scenario-levels`, required: the levels whose statements scenarios name, `[]` for none (§5.4); `prefix`: the ID prefix of the flows across documents under `## Flows` (§5.4) |
 | `architecture` | `title`; `prefix`: the ID prefix, unique in the project; `codes`: statement codes, unique in the project; `verified`: the commit at which the *current* text was last checked against the code; `conforms`: `false` only for a document written before the project adopted the workflow; `reviewed`: the commit at which the author last reviewed the document (§5.6) |
 | `architecture-index` | the same keys as `architecture`. The directory's documents share its `prefix` and its register. |
 | `rfc-index` | none: the list of the RFCs in its directory, `rfcs/README.md` |
@@ -486,18 +486,62 @@ Y, plus a **change plan**: files, steps, baselines and verification. It is writt
 an agent less capable than its author: exact paths, signatures, data types, error codes, test titles
 and commands.
 
-Its `##` sections, in order: `Summary`, `Files`, `Specification`, `Non-goals`, `Tests`, `Steps`,
-`Verification`, `Critique`.
+Its `##` sections are split into two planes, in order:
 
+- **Plane 1 — Behavior & Decisions (Human Review Surface):** `Summary`, `Specification`, `Non-goals`,
+  `Critique`. A human reviewer MUST be able to stop after `Critique` and know 100% of the observable
+  behavior, developer experience, boundaries, and trade-offs shipping. High-value fenced code
+  snippets that show observable behavior (before/after usage, authoring syntax, public types,
+  schemas, payloads, CLI commands) BELONG in Plane 1: never paraphrase a concrete usage snippet into
+  abstract prose. Plane 1 MUST NOT contain internal repository source paths (`packages/...`,
+  `src/...`), internal source filenames or extensions (`.ts`, `.js`, `.svelte`, etc.), internal
+  helper names, mock or harness wiring, or positional references to external documents
+  (`PGE-14's second row`).
+- **Plane 2 — Implementation & Proof (Agent Blueprint):** `Implementation`, `Files`, `Tests`, `Steps`,
+  `Verification`. Everything an implementing agent needs that is internal to the codebase belongs
+  here.
+
+- **Summary** states the problem, the findings it fixes, and the behavioral outcome. Keep its first
+  paragraph concise: release notes (§11.4) copy it verbatim. A short before/after fenced snippet MAY
+  follow the first paragraph when it makes the change immediately clear to a human reviewer.
 - **Specification** gives the exact new text of each statement the RFC adds, changes or removes.
   The `changes` key classifies each change and removal (§11.3). An RFC that changes what an actor
   can do, or how a use case runs, also gives its new use case and scenario entries, with their
-  diagrams (§5.4).
-- **Tests** gives each test by file, level and exact title, the title carrying the statement IDs it checks and the scenario it walks.
-  It gives the test's assertion as *given / when / then*, in terms of behavior. The author reviews
-  these descriptions instead of the test code.
+  diagrams (§5.4). Public normative contracts (types, signatures, schemas, authoring examples) SHOULD
+  appear as fenced code blocks inside their statements (§6.1).
+- **Non-goals** lists what is explicitly out of scope so the implementer does not touch it.
 - **Critique** has the three paragraphs `**Pros**`, `**Cons & trade-offs**` and
   `**Blindspots & missed edge cases**`, as lists.
+- **Implementation** gives verbatim fenced code blocks (`ts`, `json`, etc.) for *internal* contracts,
+  private helper signatures, exact internal error strings, and repo wiring that do not belong in
+  Plane 1, or `None.` when `Specification` says all the implementer needs.
+- **Files** lists the exact files to modify or create in a `| File | Change |` table, with concise
+  summaries.
+- **Tests** groups tests under `### \`<file>\` (<level>)` subheadings, each followed by a table
+  `| Title | Given | When | Then |` with one scenario per row, or `None.` when no test changes.
+  Each `Title` carries the statement IDs it checks (and scenario ID if any); `Given` uses `—` when
+  there is no precondition. The author reviews these rows instead of the test code.
+- **Steps** and **Verification** give the ordered implementation steps, exact commands with expected
+  outputs, and the falsification and scenario audit requirements.
+
+**Readability and format-binding rules.** Every Two-Plane RFC (numbered from `two-plane-from` on, or
+declaring `## Implementation`) MUST follow these rules; conforming architecture documents SHOULD too:
+
+| Content | Forbidden | Mandatory |
+| :-- | :-- | :-- |
+| Developer-facing usage / DX changes | Abstract prose paraphrasing how callers write or see it | Short concrete before/after fenced snippet in Plane 1 |
+| Validation / branching rules | Inline math or dense conditional prose | Decision table (`Case \| Condition \| Outcome`) |
+| Data shapes, schemas, APIs | Prose inside table cells | Fenced code blocks (`ts`, `json`, `pseudo`) in Plane 1 (public) or Plane 2 (internal) |
+| Multi-step UI / protocol flows | Semicolon-chained paragraphs | Numbered steps or sequence diagrams |
+| Test cases | Bullet-list or multi-scenario semicolon chains | `### \`<file>\` (<level>)` + `\| Title \| Given \| When \| Then \|` (1 scenario/row) |
+| Cross-references | Positional refs (`PGE-14's second row`) or bare ID ranges (`NU13 to NU17`) | `ID (short label)` (e.g. `PGE-14 (reference save limits)`) |
+
+To prevent prose-encoded logic, `check-docs.mjs` enforces deterministic density caps on Two-Plane
+RFCs: at most 35 words per table cell, at most 35 words and 1 semicolon per prose sentence (outside
+inline code and fences), and at most 60 words per bullet item. RFCs numbered before `two-plane-from`
+keep the v5.x section order (`Summary`, `Files`, `Specification`, `Non-goals`, `Tests`, `Steps`,
+`Verification`, `Critique`) and remain frozen. [`templates/example-rfc.md`](templates/example-rfc.md)
+shows a conforming Two-Plane RFC.
 
 ### 8.2 Lifecycle
 
@@ -533,18 +577,19 @@ checks out the full history.
 
 `check-docs.mjs` checks, and exits non-zero on any error:
 
-1. front matter: types, required keys, enums, unique prefixes and codes, the workflow version against `docs/WORKFLOW.md`, `audit-from` an RFC number, `reviewed` in the history of `HEAD`, and, as a warning, `audit-from` not set;
+1. front matter: types, required keys, enums, unique prefixes and codes, the workflow version against `docs/WORKFLOW.md`, `audit-from` and `two-plane-from` as RFC numbers, `reviewed` in the history of `HEAD`, and, as warnings, `audit-from` or `two-plane-from` not set;
 2. structure: the `#` title, the `##` parts and required `###` sections in order;
 3. statements: heading format, a code the document declares, no duplicates, the form of the `Test:` line, a `Level:` line naming declared levels, each named test file existing and containing the ID, valid `State:` values, `none yet` only for **New** statements;
 4. IDs: defined once, every mention defined, diagrams included, registers complete and not stale; each use case and scenario names a statement and no removed one, and a scenario's use case is defined (§5.4);
-5. RFCs: file name against `number`, required sections and critique paragraphs unless `sections: legacy`, each item of `changes` naming a defined statement and a kind, `commits` present and in the history of `HEAD` when `auditing` or `implemented`, each item of `audit` a defined Verification entry, `audit` present when `implemented` and numbered from `audit-from` on, every RFC listed in the `rfcs/README.md` of its directory, and, as a warning, an RFC number used twice;
+5. RFCs: file name against `number`, required sections (Two-Plane from `two-plane-from` on, v5.x before it) and critique paragraphs unless `sections: legacy`, each item of `changes` naming a defined statement and a kind, `commits` present and in the history of `HEAD` when `auditing` or `implemented`, each item of `audit` a defined Verification entry, `audit` present when `implemented` and numbered from `audit-from` on, every RFC listed in the `rfcs/README.md` of its directory, and, as a warning, an RFC number used twice;
 6. links: every relative link and `click` target resolves to a file, and every `#anchor` to a heading;
 7. references from code: when `sources` is set, every ID and statement named in a tracked source file is defined, and no named statement is removed (§6.4);
 8. diagrams: each `mermaid` block declares a Mermaid diagram type and closes its blocks, and none stands in a Specification; `docs/README.md` has a `## System` diagram and each architecture index one in its `Overview`; every current statement at a level of `scenario-levels` is named by a scenario (§5.4);
 9. terms: each term of the glossary is defined once (§5.5);
 10. review: as a warning, the items of a document changed since its `reviewed` commit (§5.6);
 11. map: as warnings, a document no chain of `click` links reaches from `docs/README.md`, a document missing from the `Overview` of its directory, and two documents joined by a scenario with no edge between them on a diagram that maps them; `docs/MAP.md`, when it exists, what `map.mjs` writes (§5.4, §5.7);
-12. views: as warnings, `## Placement` or `## Testing and release` missing or empty in `docs/README.md`, and a level of `levels` that `## Testing and release` does not name (§5.4).
+12. views: as warnings, `## Placement` or `## Testing and release` missing or empty in `docs/README.md`, and a level of `levels` that `## Testing and release` does not name (§5.4);
+13. readability: on Two-Plane RFCs (errors), Plane-1 purity (no repo source paths, source code filenames/extensions, positional spec references, or bare ID ranges in `Summary`, `Specification`, `Non-goals`, `Critique`), table cell cap (≤ 35 words), prose sentence cap (≤ 35 words, ≤ 1 semicolon) and bullet cap (≤ 60 words), and structured `## Tests` tables (`### \`<file>\` (<level>)` + `| Title | Given | When | Then |`, 1 scenario per row, ≤ 1 semicolon per cell); on conforming architecture documents (warnings), Specification table cells over 35 words, Specification sentences with more than 1 semicolon, and positional spec references (§8.1).
 
 A document with `conforms: false` is checked only for front matter and links, and is reported as a
 warning until it is restructured.
@@ -596,6 +641,7 @@ report does not hold for HEAD (§11.1), it writes no record and exits 2.
 - **From 4.x to 5.0:** set `scenario-levels` in `docs/README.md`, `[]` when no level runs the system as users meet it. When `docs/MAP.md` is committed, regenerate it. Give the test that walks each scenario the scenario's ID in its title, beside a statement the scenario names at that level, and remove any use case ID from a title; until each scenario is covered at the levels it requires, `check-results.mjs` reports errors and no release is possible, so a project stays on its version until that is done (§5.4). To see what is left before adopting, run the new checker on the project as it stands: `node <spec-workflow>/tools/check-results.mjs docs <level>=<report.xml> …`. Add `## Placement` and `## Testing and release` to `docs/README.md`, each a diagram or a sentence; until then, the checker warns (§5.4). The system diagram no longer has to link every document: optionally, move detail down and link it through the documents it links (§5.4).
 - **From 5.0 to 5.1:** no document changes. A scenario that names a new statement beside current ones is new, and requires no level until each statement it names is current (§5.4); `check-release.mjs` lists a scenario that became new since the baseline as `scenario new again` (§11.2).
 - **From 5.1 to 5.2:** no document changes. CI MAY reuse the reports of an earlier run instead of running their tests again (§11.1); `record.mjs --reused` checks that they hold, and the record lists them under `reused` (§11.2). Vendor `tools/reuse.mjs` with `--update`.
+- **From 5.2 to 5.3:** no existing document needs editing. Set `two-plane-from` in `docs/README.md` to the number of the next RFC not yet written; until it is set, the checker warns. RFCs before `two-plane-from` keep the v5.x section order and remain frozen. RFCs from `two-plane-from` on use the Two-Plane layout (`Summary`, `Specification`, `Non-goals`, `Critique`, then `Implementation`, `Files`, `Tests`, `Steps`, `Verification`) and must pass the readability checks (§8.1). Existing conforming architecture documents report readability findings only as warnings.
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
 ## 11. Integration and release
@@ -635,7 +681,7 @@ every level, or reuses its reports. A pull request MAY defer the levels it canno
 ```json
 {
   "schema": 2,
-  "workflow": "5.2.0",
+  "workflow": "5.3.0",
   "commit": "<full commit hash>",
   "created": "2026-09-28T17:30:00.000Z",
   "checks": { "spec_check": "passed", "build": "passed", "tests": "passed", "test_traceability": "passed", "release_impact": "passed" },

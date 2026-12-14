@@ -32,7 +32,7 @@ The goal is strong: the Specifications alone should be enough to rebuild the sys
 | :-- | :-- |
 | [`WORKFLOW.md`](WORKFLOW.md) | the workflow: principles, roles, document formats, lifecycle, the checker's rules |
 | [`AGENTS.md`](AGENTS.md) | the block to put in your agents' instructions |
-| [`templates/`](templates/) | skeletons for the docs index, an architecture document, a directory index, the RFC list and an RFC, and worked examples: a component with its diagrams, use cases and scenarios, and the index of a C library |
+| [`templates/`](templates/) | skeletons for the docs index, an architecture document, a directory index, the RFC list and a Two-Plane RFC, and worked examples: a component with its diagrams, use cases and scenarios, a Two-Plane RFC, and the index of a C library |
 | [`tools/check-docs.mjs`](tools/check-docs.mjs) | the documentation checker, plain Node.js ≥ 20, no dependencies, with its tests; it also checks Mermaid diagrams and use cases |
 | [`tools/check-results.mjs`](tools/check-results.mjs) | the test results checker: reads JUnit XML and ties each statement to passing tests |
 | [`tools/check-release.mjs`](tools/check-release.mjs) | the release checker: packages to release, and whether each version is high enough for its statement changes |
