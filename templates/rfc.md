@@ -28,6 +28,28 @@ fenced snippet when it clarifies the change immediately.
 
 ## Specification
 
+<!-- Only when the RFC changes more than two subsystems (WORKFLOW §5.4, Change map). Otherwise delete
+     this subsection. -->
+
+### Where the changes are
+
+Each block names the statements that change in it. Green is new, amber is changed, dashed red is removed.
+
+```mermaid
+flowchart TB
+  %% the labels are placeholders; <br/> starts a new line in one
+  a["Changed component: CODE-1, CODE-2"]
+  b["New component: CODE-3"]
+  c[Unchanged component]
+  a --> b
+  b --> c
+  classDef new stroke:#1a7f37,stroke-width:3px
+  classDef changed stroke:#9a6700,stroke-width:3px
+  classDef removed stroke:#cf222e,stroke-dasharray:5 5
+  class a changed
+  class b new
+```
+
 Exact normative text of each statement added, changed, or removed. `changes` in the front matter
 classifies each change and removal (WORKFLOW §11.3). Use decision tables
 (`Case | Condition | Outcome`) for branching rules, fenced code blocks for public contracts,

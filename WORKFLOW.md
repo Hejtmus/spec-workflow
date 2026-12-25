@@ -1,6 +1,6 @@
 ---
 type: workflow
-version: 5.3.0
+version: 5.4.0
 ---
 
 # Spec Workflow
@@ -280,6 +280,17 @@ class AJ3 new
 In a sequence diagram, the changed steps stand in a `rect`: `rect rgba(26,127,55,0.15)` for new,
 `rect rgba(154,103,0,0.15)` for changed, and `rect rgba(207,34,46,0.15)` for removed.
 
+**Change map.** An RFC that changes more than two subsystems opens its Specification with
+`### Where the changes are`, also when the structure stays as it is: one `flowchart` that shows a reviewer
+where the changes are before the statements say what they are. A subsystem is a component of the system
+diagram, or a part of one that a component diagram shows.
+- Each changed block names the statements that change in it, one by one. Together the blocks name every
+  statement of `changes`.
+- New, changed and removed blocks take the classes above. An unchanged block is drawn only when a changed
+  one needs it to make sense.
+- It stays under about 15 nodes. When the structure changes too, it is also the target diagram, and the
+  RFC draws no second one of the same components.
+
 **Checks.** A `## Placement` or `## Testing and release` that is missing or empty is a warning. The documentation checker reads a `mermaid` block for the structure Mermaid needs, not
 its full grammar: a known diagram type, a flowchart direction, `subgraph`, `alt`, `opt`, `loop`,
 `par`, `critical`, `break`, `rect` and `box` closed by `end`, `else`, `and` and `option` inside their
@@ -505,7 +516,8 @@ Its `##` sections are split into two planes, in order:
   paragraph concise: release notes (§11.4) copy it verbatim. A short before/after fenced snippet MAY
   follow the first paragraph when it makes the change immediately clear to a human reviewer.
 - **Specification** gives the exact new text of each statement the RFC adds, changes or removes.
-  The `changes` key classifies each change and removal (§11.3). An RFC that changes what an actor
+  The `changes` key classifies each change and removal (§11.3). An RFC that changes more than two
+  subsystems starts it with a change map (§5.4). An RFC that changes what an actor
   can do, or how a use case runs, also gives its new use case and scenario entries, with their
   diagrams (§5.4). Public normative contracts (types, signatures, schemas, authoring examples) SHOULD
   appear as fenced code blocks inside their statements (§6.1).
@@ -642,6 +654,7 @@ report does not hold for HEAD (§11.1), it writes no record and exits 2.
 - **From 5.0 to 5.1:** no document changes. A scenario that names a new statement beside current ones is new, and requires no level until each statement it names is current (§5.4); `check-release.mjs` lists a scenario that became new since the baseline as `scenario new again` (§11.2).
 - **From 5.1 to 5.2:** no document changes. CI MAY reuse the reports of an earlier run instead of running their tests again (§11.1); `record.mjs --reused` checks that they hold, and the record lists them under `reused` (§11.2). Vendor `tools/reuse.mjs` with `--update`.
 - **From 5.2 to 5.3:** no existing document needs editing. Set `two-plane-from` in `docs/README.md` to the number of the next RFC not yet written; until it is set, the checker warns. RFCs before `two-plane-from` keep the v5.x section order and remain frozen. RFCs from `two-plane-from` on use the Two-Plane layout (`Summary`, `Specification`, `Non-goals`, `Critique`, then `Implementation`, `Files`, `Tests`, `Steps`, `Verification`) and must pass the readability checks (§8.1). Existing conforming architecture documents report readability findings only as warnings.
+- **From 5.3 to 5.4:** no existing document needs editing. An RFC written from now on that changes more than two subsystems opens its Specification with a change map (§5.4). No checker looks for it.
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
 ## 11. Integration and release
@@ -681,7 +694,7 @@ every level, or reuses its reports. A pull request MAY defer the levels it canno
 ```json
 {
   "schema": 2,
-  "workflow": "5.3.0",
+  "workflow": "5.4.0",
   "commit": "<full commit hash>",
   "created": "2026-09-28T17:30:00.000Z",
   "checks": { "spec_check": "passed", "build": "passed", "tests": "passed", "test_traceability": "passed", "release_impact": "passed" },
