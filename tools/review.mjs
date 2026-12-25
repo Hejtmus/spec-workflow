@@ -6,7 +6,7 @@
  *   node docs/tools/review.mjs <docsDir> --approve <document> …
  *
  * Writes, as Markdown, what changed in each architecture document since its `reviewed` commit, or else
- * since --since or the last tag: word diffs of its statements, Design entries and sections, its diagrams
+ * since --since or the last tag: word diffs of its statements, entries and sections, its diagrams
  * with the changed steps and nodes highlighted, and the RFCs that name its changed statements. Also what
  * changed in the sections of docs/README.md on where the project runs and how it is tested, since --since
  * or the last tag.
@@ -16,13 +16,13 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { dirname, relative, resolve, sep } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { analyze, clicksOf, diagramsIn, documentAt, documentItems, fencedBlocks, isScenario, itemChanges, lineItems, parseFrontMatter, prefixOf, reachedFrom, sectionLines, sectionOf, VIEWS } from './check-docs.mjs'
+import { analyze, clicksOf, diagramsIn, documentAt, fencedBlocks, isScenario, lineItems, mapDiagramsIn, linesOf, readDocument, reachedFrom, reviewedChanges, sectionLines, sectionOf, VIEWS } from './check-docs.mjs'
 
 const RECT_COLORS = { added: 'rgba(26,127,55,0.15)', changed: 'rgba(154,103,0,0.15)', removed: 'rgba(207,34,46,0.15)' }
 const CLASS_NAMES = { added: 'new', changed: 'changed', removed: 'removed' }
 const CLASS_STYLES = { added: 'stroke:#1a7f37,stroke-width:3px', changed: 'stroke:#9a6700,stroke-width:3px', removed: 'stroke:#cf222e,stroke-dasharray:5 5' }
 const PRECEDENCE = ['removed', 'changed', 'added']
-const ITEM_NOUNS = { statement: ['statement', 'statements'], entry: ['Design entry', 'Design entries'], section: ['section', 'sections'] }
+const ITEM_NOUNS = { statement: ['statement', 'statements'], entry: ['entry', 'entries'], reason: ['entry of the background', 'entries of the background'], section: ['section', 'sections'] }
 const USAGE = 'usage: review.mjs <docsDir> [--since <commit>] [--out review.md]\n       review.mjs <docsDir> --approve <document> …'
 
 // ─── Git ────────────────────────────────────────────────────────────────────
@@ -82,7 +82,7 @@ function wordDiff (before, after) {
 
 // ─── Highlighting ───────────────────────────────────────────────────────────
 
-const mentions = (text, id) => new RegExp(`(?<![\\w-])${id}(?![\\w-])`).test(text)
+const mentions = (text, id) => new RegExp(`(?<![\\w-])${id.replaceAll('.', '\\.')}(?![\\w-])`).test(text)
 const isStep = (text) => /^Note\b/.test(text) || (/(-{1,2}(>>|>|x|\))|<<-{1,2}>>)/.test(text) && text.includes(':'))
 
 /** The kind of the strongest change among `marks` that `text` mentions; `undefined` when none. */
@@ -119,11 +119,10 @@ function highlight (lines, marks) {
 
 const isArchitectureDoc = (doc) => ['architecture', 'architecture-index'].includes(doc.front?.type) && doc.front.conforms !== false
 
-/** What changed in `doc` since `base`, as `{ doc, base, isNew, changes }`. */
+/** What changed in `doc` and its background since `base`, as `{ doc, base, isNew, changes }`. */
 function documentReview (doc, base) {
   const before = base === null ? null : documentAt(doc, String(base))
-  const changes = itemChanges(before === null ? new Map() : documentItems(before, prefixOf(doc)), documentItems(doc, prefixOf(doc)))
-  return { doc, base: base === null ? null : String(base), isNew: before === null, changes }
+  return { doc, base: base === null ? null : String(base), isNew: before === null, changes: reviewedChanges(doc, base === null ? null : String(base)) }
 }
 
 function statementMarks (reviews) {
@@ -215,7 +214,7 @@ function renderDocument (review, context) {
 
 const isAffecting = (review, context) => review.changes.length > 0 || [...context.useCases.values()].some(u => u.doc === review.doc && isScenario(u.id) && u.named.some(id => context.marks.statements.has(id)))
 
-/** The documents in the order of the system diagram, each followed by what its Overview or Role links, then the others by path. */
+/** The documents in the order of the system diagram, each followed by what its Overview links, then the others by path. */
 function mapOrder (docs, index) {
   const ordered = []
   const visit = (doc, diagrams) => {
@@ -223,8 +222,8 @@ function mapOrder (docs, index) {
       const target = docs.find(d => d.path === click.path)
       if (target === undefined || ordered.includes(target)) continue
       ordered.push(target)
-      const map = sectionOf(target, 3, target.front.type === 'architecture-index' ? 'Overview' : 'Role')
-      if (map !== undefined) visit(target, diagramsUnder(target, map))
+      const map = sectionOf(target, 2, 'Overview')
+      if (map !== undefined) visit(target, mapDiagramsIn(target, map).filter(isClosed(target)))
     }
   }
   const system = index === undefined ? undefined : sectionOf(index, 2, 'System')
@@ -232,7 +231,8 @@ function mapOrder (docs, index) {
   return [...ordered, ...docs.filter(d => !ordered.includes(d)).sort((a, b) => a.path.localeCompare(b.path))]
 }
 
-const diagramsUnder = (doc, heading) => diagramsIn(doc, heading).filter(d => d.end < doc.raw.length)
+const isClosed = (doc) => (diagram) => diagram.end < doc.raw.length
+const diagramsUnder = (doc, heading) => diagramsIn(doc, heading).filter(isClosed(doc))
 
 function renderSystem (index, reviews) {
   const system = index === undefined ? undefined : sectionOf(index, 2, 'System')
@@ -309,20 +309,20 @@ function reviewPage (docsDir, { since = null, out = null } = {}) {
 
 /** `text` with its front matter key `reviewed` set to `commit`. */
 function withReviewed (text, commit) {
-  const lines = text.split('\n')
+  const ending = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = linesOf(text)
   const end = lines.indexOf('---', 1)
   const at = lines.findIndex((line, i) => i > 0 && i < end && line.startsWith('reviewed:'))
   if (at >= 0) lines[at] = `reviewed: ${commit}`
   else lines.splice(end, 0, `reviewed: ${commit}`)
-  return lines.join('\n')
+  return lines.join(ending)
 }
 
 function approvalProblem (path, root) {
   if (!existsSync(path)) return 'does not exist'
-  const type = parseFrontMatter(readFileSync(path, 'utf-8').split('\n'))?.data.type
+  const type = readDocument(path).front?.type
   if (type !== 'architecture' && type !== 'architecture-index') return 'is not an architecture document'
-  const tracked = gitSucceeds(root, ['ls-files', '--error-unmatch', path])
-  if (!tracked || !gitSucceeds(root, ['diff', '--quiet', 'HEAD', '--', path])) return 'has changes that are not committed: commit them, then approve'
+  if (git(root, ['status', '--porcelain', '--ignored', '--', path, path.replace(/\.md$/, '.background.md')]) !== '') return 'has changes that are not committed: commit them, then approve'
   return null
 }
 

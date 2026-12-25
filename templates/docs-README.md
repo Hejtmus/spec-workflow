@@ -4,6 +4,7 @@ workflow: <version>
 levels: [unit, integration, e2e]
 audit-from: 1
 two-plane-from: 1
+landing-from: 1
 scenario-levels: [e2e]
 ---
 
@@ -28,11 +29,11 @@ flowchart LR
 
 <!-- Where each artifact runs, and what each instance alone owns there: a diagram with a subgraph per boundary and per instance, or one sentence when there is nothing to draw, such as "Linked into the caller's process; owns nothing." (WORKFLOW §5.4). -->
 
-<!-- Optional: ## Flows, the use cases and scenarios whose components share no index, with `prefix` in the front matter (WORKFLOW §5.4). -->
+<!-- Optional: ## Flows, the use cases and scenarios whose components share no index, with `namespace` in the front matter (WORKFLOW §5.4). -->
 
 ## Documents
 
-| Document | Prefix | Codes | Subject | Conforms |
+| Document | Namespace | Codes | Subject | Conforms |
 | :-- | :-- | :-- | :-- | :-- |
 | [`rfcs/`](rfcs/README.md) | — | — | implementation specifications, in implementation order | — |
 

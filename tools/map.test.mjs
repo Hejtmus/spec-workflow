@@ -31,18 +31,18 @@ ${fence}mermaid
 flowchart LR
   actor["Application"]
   subgraph doc1 ["Secrets"]
-    XJ1(["Read a secret"])
+    STORE.J-1(["Read a secret"])
   end
-  actor --- XJ1
-  click XJ1 "architecture/store/secrets.md"
+  actor --- STORE.J-1
+  click STORE.J-1 "architecture/store/secrets.md"
 ${fence}
 
 ## Statements
 
 | Statement | Levels | Named by | Document |
 | :-- | :-- | :-- | :-- |
-| SEC-1 · Absence is only NOT_FOUND | unit | XJ1a | [architecture/store/secrets.md](architecture/store/secrets.md) |
-| SEC-2 · Planned cleanup (new) | unit, e2e | — | [architecture/store/secrets.md](architecture/store/secrets.md) |
+| STORE.SECRET-1 · Absence is only NOT_FOUND | unit | STORE.J-1a | [architecture/store/secrets.md](architecture/store/secrets.md) |
+| STORE.SECRET-2 · Planned cleanup (new) | unit, e2e | — | [architecture/store/secrets.md](architecture/store/secrets.md) |
 
 ## Levels
 
@@ -61,7 +61,7 @@ describe('map', () => {
     const [header, , row, ...rest] = readMap(root).split('## Levels\n\n')[1].split('\n\n')[0].split('\n')
     assert.deepEqual(header.split('|').slice(1, 4).map(cell => cell.trim()), ['Statement', 'unit', 'e2e'])
     assert.deepEqual(row.split('|').slice(2, 4).map(cell => cell.trim()), ['required', 'wanted'])
-    assert.match(row, /^\| SEC-1 · /)
+    assert.match(row, /^\| STORE.SECRET-1 · /)
     assert.deepEqual(rest, [])
   })
 
@@ -74,12 +74,12 @@ describe('map', () => {
 
   test('the collaboration graph joins the documents a scenario spans, labelled with the scenario', () => {
     const root = project({
-      ...withUseCases(withScenarioBody('  participant A as Application\n  participant S as Secret store\n  A->>S: getSecret(name)\n  S-->>A: undefined (SEC-1), read remotely (BAK-1)')),
+      ...withUseCases(withScenarioBody('  participant A as Application\n  participant S as Secret store\n  A->>S: getSecret(name)\n  S-->>A: undefined (STORE.SECRET-1), read remotely (STORE.BACKEND-1)')),
       'docs/architecture/store/backend.md': BACKEND
     })
     writeMap(root)
     const collaboration = readMap(root).split('## Collaboration\n\n')[1]
-    assert.equal(collaboration, `${fence}mermaid\nflowchart LR\n  doc1["Backend"]\n  doc2["Secrets"]\n  doc1 ---|XJ1a| doc2\n  click doc1 "architecture/store/backend.md"\n  click doc2 "architecture/store/secrets.md"\n${fence}\n`)
+    assert.equal(collaboration, `${fence}mermaid\nflowchart LR\n  doc1["Backend"]\n  doc2["Secrets"]\n  doc1 ---|STORE.J-1a| doc2\n  click doc1 "architecture/store/backend.md"\n  click doc2 "architecture/store/secrets.md"\n${fence}\n`)
   })
 
   test('a MAP.md that differs from what map.mjs writes is stale, and without MAP.md nothing is checked', () => {

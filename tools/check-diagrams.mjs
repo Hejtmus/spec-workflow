@@ -11,7 +11,7 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { analyze, createReport, printReport } from './check-docs.mjs'
+import { analyze, createReport, hasCheckedDiagrams, printReport } from './check-docs.mjs'
 
 const NOT_INSTALLED = 'mermaid is not installed: add it as a development dependency, for example `pnpm add -D mermaid`'
 
@@ -22,7 +22,7 @@ async function loadParser () {
 
 const onOneLine = (message) => message.split('\n').map(line => line.trim()).filter(Boolean).join(' ')
 
-const sourceOf = (doc, diagram) => doc.raw.slice(diagram.start + 1, diagram.end).join('\n')
+const sourceOf = (doc, diagram) => doc.writtenRaw.slice(diagram.start + 1, diagram.end).join('\n')
 
 async function checkDiagram (doc, diagram, parse, report) {
   try {
@@ -36,7 +36,7 @@ async function checkDiagram (doc, diagram, parse, report) {
 async function checkDiagrams (docsDir, parse) {
   const parser = parse ?? await loadParser()
   const report = createReport()
-  for (const doc of analyze(docsDir).docs) for (const diagram of doc.diagrams) await checkDiagram(doc, diagram, parser, report)
+  for (const doc of analyze(docsDir).docs.filter(hasCheckedDiagrams)) for (const diagram of doc.diagrams) await checkDiagram(doc, diagram, parser, report)
   return report
 }
 

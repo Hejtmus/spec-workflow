@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { checkRelease, parseVersion, compareVersions, allows } from './check-release.mjs'
-import { COMPONENT, RFC, USE_CASES, WORKFLOW, edit, project, removeProjects, withUseCases } from './fixtures.mjs'
+import { COMPONENT, INDEX, RFC, USE_CASES, WORKFLOW, edit, project, removeProjects, withStatement, withUseCases } from './fixtures.mjs'
 
 afterEach(removeProjects)
 
@@ -13,7 +13,7 @@ const write = (root, path, content) => { mkdirSync(dirname(join(root, path)), { 
 const manifest = (version) => `${JSON.stringify({ name: '@x/secrets', version })}\n`
 const index = (workflow) => `---\ntype: docs-index\nworkflow: ${workflow}\nlevels: [unit, e2e]\n---\n\n# Docs\n\n[store](architecture/store/README.md), [rfcs](rfcs/README.md)\n`
 const CHANGED = edit(COMPONENT, '`getSecret` returns `undefined` only on NOT_FOUND.', '`getSecret` returns `undefined` on NOT_FOUND and PERMISSION_DENIED.')
-const ADDED = `${COMPONENT}\n#### SEC-3 · Reads are cached\n\nA read is cached for a minute.\n\n- Test: unverified\n- Level: unit\n`
+const ADDED = withStatement('#### STORE.SECRET-3 · Reads are cached\n\nA read is cached for a minute.\n\n- Test: unverified\n- Level: unit')
 
 function commitAll (root, message) {
   git(root, 'add', '-A')
@@ -38,7 +38,7 @@ function releasedProject (workflow = '3.0.0') {
 
 function rfcFor (commit, changes, summary, status) {
   const implemented = edit(edit(RFC, 'number: 1', 'number: 2'), 'status: draft\ncommits: []', `status: ${status}\ncommits: [${commit}]\nchanges: [${changes}]`)
-  return edit(edit(implemented, 'Implements SEC-2 (XD1).', summary), '## Files\n\nNone.', '## Files\n\n| File | Change |\n| :-- | :-- |\n| `packages/secrets/src/index.ts` | change |')
+  return edit(edit(implemented, 'Implements STORE.SECRET-2 (STORE.D-1).', summary), '## Files\n\nNone.', '## Files\n\n| File | Change |\n| :-- | :-- |\n| `packages/secrets/src/index.ts` | change |')
 }
 
 /** Changes the Specification to `component` in the secrets package, through an RFC unless `rfc` is false. */
@@ -84,7 +84,7 @@ describe('check-release', () => {
 
   test('a classified breaking change needs a new major, and names its RFC in the plan', () => {
     const root = releasedProject()
-    change(root, { component: CHANGED, changes: 'SEC-1 breaking' })
+    change(root, { component: CHANGED, changes: 'STORE.SECRET-1 breaking' })
     assert.deepEqual(release(root, '1.3.0').entries, ['error: @x/secrets 1.3.0 is too low for the statement changes since @x/secrets@1.2.0, the largest of them breaking'])
     const { entries, plan } = release(root, '2.0.0')
     assert.deepEqual(entries, [])
@@ -93,19 +93,19 @@ describe('check-release', () => {
 
   test('a prerelease may carry a breaking change', () => {
     const root = releasedProject()
-    change(root, { component: CHANGED, changes: 'SEC-1 breaking' })
+    change(root, { component: CHANGED, changes: 'STORE.SECRET-1 breaking' })
     assert.deepEqual(release(root, '1.3.0-alpha.0').entries, [])
   })
 
   test('a changed statement that no RFC classifies is an error', () => {
     const root = releasedProject()
     change(root, { component: CHANGED, rfc: false })
-    assert.deepEqual(release(root, '2.0.0').entries, ['error: SEC-1 is changed since @x/secrets@1.2.0, and no RFC implemented since classifies it in changes'])
+    assert.deepEqual(release(root, '2.0.0').entries, ['error: STORE.SECRET-1 is changed since @x/secrets@1.2.0, and no RFC implemented since classifies it in changes'])
   })
 
   test('an added statement needs a minor when an RFC names it, and none when it documents existing behavior', () => {
     const named = releasedProject()
-    change(named, { component: ADDED, summary: 'Adds SEC-3.' })
+    change(named, { component: ADDED, summary: 'Adds STORE.SECRET-3.' })
     assert.deepEqual(release(named, '1.2.1').entries, ['error: @x/secrets 1.2.1 is too low for the statement changes since @x/secrets@1.2.0, the largest of them added'])
     assert.deepEqual(release(named, '1.3.0').entries, [])
     const documented = releasedProject()
@@ -115,7 +115,7 @@ describe('check-release', () => {
 
   test('an RFC still being audited counts for the release impact', () => {
     const root = releasedProject()
-    change(root, { component: ADDED, summary: 'Adds SEC-3.', status: 'auditing' })
+    change(root, { component: ADDED, summary: 'Adds STORE.SECRET-3.', status: 'auditing' })
     assert.deepEqual(release(root, '1.2.1').entries, ['error: @x/secrets 1.2.1 is too low for the statement changes since @x/secrets@1.2.0, the largest of them added'])
     assert.deepEqual(release(root, '1.3.0').entries, [])
   })
@@ -139,11 +139,27 @@ describe('check-release', () => {
     const weakenedBy = (component) => { write(root, SECRETS, component); return checkRelease(join(root, 'docs')) }
     assert.deepEqual(weakenedBy(edit(COMPONENT, '- Level: unit', '- Level: unit, e2e')).weakened, [])
     const lowered = weakenedBy(edit(COMPONENT, '- Level: unit', '- Level: unit (wanted e2e: no run reaches the target yet)'))
-    assert.deepEqual(lowered.weakened, [{ id: 'SEC-1', change: 'level e2e lowered' }])
+    assert.deepEqual(lowered.weakened, [{ id: 'STORE.SECRET-1', change: 'level e2e lowered' }])
     assert.deepEqual(lowered.weakenedSince, ['@x/secrets@1.3.0'])
     assert.equal(lowered.report.entries.filter(e => e.level === 'error').length, 0)
-    assert.deepEqual(weakenedBy(edit(edit(COMPONENT, '- Level: unit', '- Level: unit, e2e'), '- Test: `src/secrets.test.ts`', '- Test: unverified')).weakened, [{ id: 'SEC-1', change: 'test files dropped' }])
-    assert.deepEqual(weakenedBy(edit(edit(COMPONENT, '- Level: unit', '- Level: unit, e2e'), '- Test: `src/secrets.test.ts`', '- Test: none yet\n- State: new (no RFC yet)')).weakened, [{ id: 'SEC-1', change: 'current again new' }])
+    assert.deepEqual(weakenedBy(edit(edit(COMPONENT, '- Level: unit', '- Level: unit, e2e'), '- Test: `src/secrets.test.ts`', '- Test: unverified')).weakened, [{ id: 'STORE.SECRET-1', change: 'test files dropped' }])
+    assert.deepEqual(weakenedBy(edit(edit(COMPONENT, '- Level: unit', '- Level: unit, e2e'), '- Test: `src/secrets.test.ts`', '- Test: none yet\n- State: new (no RFC yet)')).weakened, [{ id: 'STORE.SECRET-1', change: 'current again new' }])
+  })
+
+  test('a baseline from before the namespaces is compared by its former IDs', () => {
+    const former = (text) => text.replaceAll('STORE.SECRET-', 'SEC-').replaceAll('STORE.', 'X').replace(/X([UDFSQJ])-/g, 'X$1').replace('codes: [SECRET]', 'codes: [SEC]').replace('namespace: STORE', 'prefix: X')
+    const root = releasedProject()
+    write(root, 'docs/architecture/store/secrets.md', former(COMPONENT))
+    write(root, 'docs/architecture/store/README.md', former(INDEX))
+    commitAll(root, 'as it was')
+    git(root, 'tag', '-f', '@x/secrets@1.2.0')
+    write(root, 'docs/architecture/store/secrets.md', COMPONENT)
+    write(root, 'docs/architecture/store/README.md', INDEX)
+    write(root, 'docs/former-ids.md', '---\ntype: former-ids\n---\n\n# Former IDs\n\n| Former | Now |\n| :-- | :-- |\n| `X` | `STORE` |\n| `SEC` | `STORE.SECRET` |\n')
+    commitAll(root, 'docs: namespaces')
+    assert.deepEqual(release(root, '1.2.1').entries, [])
+    change(root, { component: CHANGED, rfc: false })
+    assert.deepEqual(release(root, '1.2.1').entries, ['error: STORE.SECRET-1 is changed since @x/secrets@1.2.0, and no RFC implemented since classifies it in changes'])
   })
 
   test('a scenario gone since the baseline is listed', () => {
@@ -154,8 +170,8 @@ describe('check-release', () => {
     commitAll(root, 'two')
     git(root, 'tag', '@x/secrets@1.3.0')
     write(root, 'packages/secrets/package.json', manifest('1.3.1'))
-    for (const [path, content] of files(USE_CASES.replaceAll('XJ1a', 'XJ1b'))) write(root, path, content)
-    assert.deepEqual(checkRelease(join(root, 'docs')).weakened, [{ id: 'XJ1a', change: 'scenario removed' }])
+    for (const [path, content] of files(USE_CASES.replaceAll('STORE.J-1a', 'STORE.J-1b'))) write(root, path, content)
+    assert.deepEqual(checkRelease(join(root, 'docs')).weakened, [{ id: 'STORE.J-1a', change: 'scenario removed' }])
   })
 
   test('a scenario that names a new statement since the baseline is listed', () => {
@@ -166,14 +182,14 @@ describe('check-release', () => {
     commitAll(root, 'two')
     git(root, 'tag', '@x/secrets@1.3.0')
     write(root, 'packages/secrets/package.json', manifest('1.3.1'))
-    for (const [path, content] of files(edit(USE_CASES, 'SEC-1', 'SEC-1, SEC-2'))) write(root, path, content)
-    assert.deepEqual(checkRelease(join(root, 'docs')).weakened, [{ id: 'XJ1a', change: 'scenario new again' }])
+    for (const [path, content] of files(edit(USE_CASES, 'STORE.SECRET-1', 'STORE.SECRET-1, STORE.SECRET-2'))) write(root, path, content)
+    assert.deepEqual(checkRelease(join(root, 'docs')).weakened, [{ id: 'STORE.J-1a', change: 'scenario new again' }])
   })
 
   test('a scenario that already named a new statement at the baseline is not listed', () => {
     const root = releasedProject()
     const files = (useCases) => Object.entries(withUseCases(useCases))
-    for (const [path, content] of files(edit(USE_CASES, 'SEC-1', 'SEC-1, SEC-2'))) write(root, path, content)
+    for (const [path, content] of files(edit(USE_CASES, 'STORE.SECRET-1', 'STORE.SECRET-1, STORE.SECRET-2'))) write(root, path, content)
     write(root, 'packages/secrets/package.json', manifest('1.3.0'))
     commitAll(root, 'two')
     git(root, 'tag', '@x/secrets@1.3.0')

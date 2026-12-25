@@ -7,7 +7,8 @@ commits: []
 audit: []
 depends: []
 architecture: [<document>]
-changes: [<CODE>-1 <breaking|compatible|added|editorial>]
+changes: [<SUBJECT>.<WORD>-1 <breaking|compatible|added|editorial>]
+written-against: <the commit whose statements this RFC changes>
 commit-subject: <type(scope): subject>
 ---
 
@@ -38,8 +39,8 @@ Each block names the statements that change in it. Green is new, amber is change
 ```mermaid
 flowchart TB
   %% the labels are placeholders; <br/> starts a new line in one
-  a["Changed component: CODE-1, CODE-2"]
-  b["New component: CODE-3"]
+  a["Changed component: SUBJECT.WORD-1, SUBJECT.WORD-2"]
+  b["New component: SUBJECT.WORD-3"]
   c[Unchanged component]
   a --> b
   b --> c
@@ -56,7 +57,7 @@ classifies each change and removal (WORKFLOW §11.3). Use decision tables
 schemas, or concrete usage examples, and `ID (short label)` for cross-references. Show target
 Mermaid diagrams with changes marked when structure or a scenario changes (WORKFLOW §5.4).
 
-#### <CODE>-1 · <Short title>
+#### <SUBJECT>.<WORD>-1 · <Short title>
 
 | Case | Condition | Outcome |
 | :-- | :-- | :-- |
@@ -103,7 +104,7 @@ Group tests by file and declared level, with one scenario per row (`—` when `G
 
 | Title | Given | When | Then |
 | :-- | :-- | :-- | :-- |
-| `<CODE>-1: <title>` | <precondition or —> | <action> | <observable outcome> |
+| `<SUBJECT>.<WORD>-1: <title>` | <precondition or —> | <action> | <observable outcome> |
 
 ## Steps
 

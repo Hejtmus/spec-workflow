@@ -10,7 +10,7 @@
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { analyze, createReport, idToken, printReport, sectionLines, sectionOf } from './check-docs.mjs'
+import { analyze, codeOf, createReport, definesEntries, idToken, namespaceOf, printReport, sectionLines, sectionOf } from './check-docs.mjs'
 
 // ─── Reading JUnit XML ──────────────────────────────────────────────────────
 
@@ -55,21 +55,27 @@ function readTestCases (path, level) {
 
 // ─── Matching tests to statements ───────────────────────────────────────────
 
-/** The statement IDs a test title carries, for any declared code. */
-function carriedIds (name, codes) {
-  if (codes.length === 0) return []
-  const separator = /\s/.test(name) ? '-' : '[-_]'
-  const pattern = new RegExp(`(?<![A-Za-z0-9-])(${codes.join('|')})${separator}(\\d+)(?![0-9])`, 'g')
-  return [...new Set([...name.matchAll(pattern)].map(m => `${m[1]}-${m[2]}`))]
+/** What separates the parts of an ID in a test's name: an underscore also counts where the name is an identifier (WORKFLOW §6.2). */
+const separatorsIn = (name) => (/\s/.test(name) ? ['\\.', '-'] : ['[._]', '[-_]'])
+
+/**
+ * The statement IDs that a test title carries. One written with a dot and a dash may have a code that is not declared, so
+ * that a mistyped one is found; with underscores only the declared `codes` count, because `CONFIG_TIER_1` may be a constant.
+ */
+function carriedIds (name, namespaces, codes) {
+  if (namespaces.length === 0) return []
+  const [dot, dash] = separatorsIn(name)
+  const pattern = new RegExp(`(?<![A-Za-z0-9-])(${namespaces.join('|')})(${dot})([A-Z]{2,}|[A-CEG-IK-PRTV-Z])${dash}(\\d+)(?![0-9])`, 'g')
+  const carried = [...name.matchAll(pattern)].filter(m => m[2] === '.' || codes.conforming.has(`${m[1]}.${m[3]}`))
+  return [...new Set(carried.map(m => `${m[1]}.${m[3]}-${m[4]}`))]
 }
 
 /** Test cases by the IDs of conforming statements they carry; reports IDs that resolve to nothing current. */
-function indexTestCases (cases, statements, codes, report) {
+function indexTestCases (cases, statements, namespaces, codes, report) {
   const byId = new Map()
-  const allCodes = [...codes.conforming, ...codes.other]
   for (const testCase of cases) {
-    for (const id of carriedIds(testCase.name, allCodes)) {
-      if (!codes.conforming.has(id.split('-')[0])) continue
+    for (const id of carriedIds(testCase.name, namespaces, codes)) {
+      if (codes.other.has(codeOf(id))) continue
       checkCarriedId(testCase, id, statements.get(id), report)
       byId.set(id, [...(byId.get(id) ?? []), testCase])
     }
@@ -83,18 +89,19 @@ function checkCarriedId (testCase, id, statement, report) {
   else if (statement.test?.kind === 'unverified') report.warning(statement.doc.path, statement.line + 1, 'result', `${id} says unverified, but test '${testCase.name}' carries its ID`)
 }
 
-/** The use case and scenario IDs a test title carries, for any declared prefix. */
-function carriedJourneys (name, prefixes) {
-  if (prefixes.length === 0) return []
-  const pattern = new RegExp(`(?<![A-Za-z0-9-])((?:${prefixes.join('|')})J\\d+[a-z]?)(?![A-Za-z0-9])`, 'g')
-  return [...new Set([...name.matchAll(pattern)].map(m => m[1]))]
+/** The use case and scenario IDs a test title carries, for any declared namespace. */
+function carriedJourneys (name, namespaces) {
+  if (namespaces.length === 0) return []
+  const [dot, dash] = separatorsIn(name)
+  const pattern = new RegExp(`(?<![A-Za-z0-9-])(${namespaces.join('|')})${dot}J${dash}(\\d+[a-z]?)(?![A-Za-z0-9])`, 'g')
+  return [...new Set([...name.matchAll(pattern)].map(m => `${m[1]}.J-${m[2]}`))]
 }
 
 /** Test cases by the scenarios they carry; reports a title that names a use case or a scenario not defined (WORKFLOW §5.4). */
-function indexScenarioTests (cases, useCases, prefixes, report) {
+function indexScenarioTests (cases, useCases, namespaces, report) {
   const byScenario = new Map()
   for (const testCase of cases) {
-    for (const id of carriedJourneys(testCase.name, prefixes)) {
+    for (const id of carriedJourneys(testCase.name, namespaces)) {
       const at = [testCase.file, testCase.line, 'result']
       if (!/[a-z]$/.test(id) && useCases.has(id)) report.error(...at, `test '${testCase.name}' carries the use case ${id}: a test carries the ID of a scenario`)
       else if (!/[a-z]$/.test(id)) report.warning(...at, `test '${testCase.name}' carries ${id}, which looks like a use case and is not defined`)
@@ -126,11 +133,11 @@ function checkReportLevels (docsDir, reports, deferred, levels, report) {
 
 const EXPECTED_FAILURE = /\b(?:it|test)(?:\.\w+)*\.(?:fails|failing|fail)\b|\bfails:\s*true\b|\bxfail\b|\bWILL_FAIL\b/
 
-/** The rows of every Findings register that are not history, by ID. */
+/** The rows of every table of open findings, by ID. */
 function findingsOf (docs) {
-  const sections = docs.map(doc => [doc, sectionOf(doc, 3, 'Findings')]).filter(([, section]) => section !== undefined)
+  const sections = docs.map(doc => [doc, sectionOf(doc, 3, 'Open findings')]).filter(([, section]) => section !== undefined)
   const rows = sections.flatMap(([doc, section]) => sectionLines(doc, section).lines).filter(line => !line.includes('*History.*'))
-  return new Map(rows.map(line => [/^\| ([A-Z]+F\d+) \|/.exec(line)?.[1], line]).filter(([id]) => id !== undefined))
+  return new Map(rows.map(line => [/^\|\s*([A-Z]+\.F-\d+)\s*\|/.exec(line)?.[1], line]).filter(([id]) => id !== undefined))
 }
 
 const opensAMarkedTest = (line) => EXPECTED_FAILURE.test(line) && /\(\s*$|^\s*@/.test(line)
@@ -139,7 +146,7 @@ const isMarked = (lines, i) => !isCommentedOut(lines[i]) && (EXPECTED_FAILURE.te
 
 /** The finding cited beside the test on line `i`, whose row names statement `id`. */
 function citedFinding (lines, i, id, findings) {
-  const cited = [...lines.slice(Math.max(0, i - 2), i + 1).join('\n').matchAll(/\b[A-Z]+F\d+\b/g)].map(([found]) => found)
+  const cited = [...lines.slice(Math.max(0, i - 2), i + 1).join('\n').matchAll(/\b[A-Z]+\.F-\d+\b/g)].map(([found]) => found)
   return cited.find(found => findings.has(found) && idToken(id).test(findings.get(found)))
 }
 
@@ -230,8 +237,9 @@ function checkResults (docsDir, reports, deferred = []) {
   const { docs, statements, codes, levels, useCases, scenarioLevels } = analyze(docsDir)
   const report = createReport()
   checkReportLevels(docsDir, reports, deferred, levels, report)
+  const namespaces = [...new Set(docs.filter(definesEntries).map(d => namespaceOf(d)).filter(Boolean))]
   const cases = reports.flatMap(({ level, path }) => readTestCases(path, level))
-  const byId = indexTestCases(cases, statements, codes, report)
+  const byId = indexTestCases(cases, statements, namespaces, codes, report)
   const checked = [...statements.values()].filter(isChecked)
   for (const statement of checked) checkStatement(statement, byId.get(statement.id) ?? [], deferred, report)
   const findings = findingsOf(docs)
@@ -241,11 +249,10 @@ function checkResults (docsDir, reports, deferred = []) {
   const knownFailures = [...markers.values()].flat().filter(m => m.finding !== undefined)
   const verified = new Set(checked.filter(s => isVerified(s, byId.get(s.id) ?? []) && !markers.get(s.id).length).map(s => s.id))
   const entries = [...useCases.values()]
-  const prefixes = [...new Set(docs.filter(d => d.front?.conforms !== false).map(d => d.front?.prefix).filter(Boolean).map(String))]
-  const byScenario = indexScenarioTests(cases, useCases, prefixes, report)
+  const byScenario = indexScenarioTests(cases, useCases, namespaces, report)
   const requiredBy = (scenario) => levelsRequired(scenario, statements, scenarioLevels)
   const isBound = (scenario, testCase) => {
-    const carried = carriedIds(testCase.name, [...codes.conforming])
+    const carried = carriedIds(testCase.name, namespaces, codes)
     return statementsNamedBy(scenario, statements).filter(isChecked).some(s => carried.includes(s.id) && s.levels.includes(testCase.level))
   }
   for (const scenario of entries.filter(isScenario)) checkScenario(scenario, byScenario.get(scenario.id) ?? [], requiredBy(scenario), c => isBound(scenario, c), deferred, report)

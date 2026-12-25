@@ -7,7 +7,8 @@ commits: []
 audit: []
 depends: []
 architecture: [architecture/sign-in.md]
-changes: [AUTH-6 added]
+changes: [SIGNIN.SESSION-6 added]
+written-against: abc1234
 commit-subject: "feat(auth): allow administrators to unlock locked accounts"
 ---
 
@@ -17,16 +18,16 @@ commit-subject: "feat(auth): allow administrators to unlock locked accounts"
 
 ## Summary
 
-Administrators can now unlock accounts locked by AUTH-4 (five-failure lockout) through a dedicated
+Administrators can now unlock accounts locked by SIGNIN.SESSION-4 (five-failure lockout) through a dedicated
 unlock endpoint. Clearing the lockout resets the account's recent failure counter so the user can
 sign in immediately.
 
 ## Specification
 
-Expands AUTH-6 (administrator unlock), already named by scenario AJ3a (administrator unlocks an
+Expands SIGNIN.SESSION-6 (administrator unlock), already named by scenario SIGNIN.J-3a (administrator unlocks an
 account), to define full response and error behavior.
 
-#### AUTH-6 · An administrator unlocks an account
+#### SIGNIN.SESSION-6 · An administrator unlocks an account
 
 | Case | Condition | Outcome |
 | :-- | :-- | :-- |
@@ -50,7 +51,7 @@ POST /accounts/{id}/unlock
 ## Non-goals
 
 - Automatic time-based unlock expiry.
-- Self-service unlock through password reset in AUTH-5 (reset link mail).
+- Self-service unlock through password reset in SIGNIN.SESSION-5 (reset link mail).
 
 ## Critique
 
@@ -82,7 +83,7 @@ export interface AccountRepository {
 | :-- | :-- |
 | `src/auth/routes.ts` | Register `POST /accounts/:id/unlock` with administrator role guard. |
 | `src/auth/repository.ts` | Add `clearFailures(accountId)` returning `'cleared'` or `'not_found'`. |
-| `tests/auth.e2e.test.mjs` | Add e2e tests covering `AJ3a` and `AUTH-6`. |
+| `tests/auth.e2e.test.mjs` | Add e2e tests covering `SIGNIN.J-3a` and `SIGNIN.SESSION-6`. |
 
 ## Tests
 
@@ -90,26 +91,26 @@ export interface AccountRepository {
 
 | Title | Given | When | Then |
 | :-- | :-- | :-- | :-- |
-| `AJ3a, AUTH-6: administrator unlocks a locked account` | Account locked after five failures | Administrator calls `POST /accounts/{id}/unlock` | Answers `204` and subsequent valid sign-in succeeds |
-| `AUTH-6: non-administrator cannot unlock an account` | Locked account and standard user token | User calls `POST /accounts/{id}/unlock` | Answers `403` with `{ "error": "forbidden" }` |
-| `AUTH-6: unknown account returns 404` | No account with id `missing` | Administrator calls `POST /accounts/missing/unlock` | Answers `404` with `{ "error": "account_not_found" }` |
+| `SIGNIN.J-3a, SIGNIN.SESSION-6: administrator unlocks a locked account` | Account locked after five failures | Administrator calls `POST /accounts/{id}/unlock` | Answers `204` and subsequent valid sign-in succeeds |
+| `SIGNIN.SESSION-6: non-administrator cannot unlock an account` | Locked account and standard user token | User calls `POST /accounts/{id}/unlock` | Answers `403` with `{ "error": "forbidden" }` |
+| `SIGNIN.SESSION-6: unknown account returns 404` | No account with id `missing` | Administrator calls `POST /accounts/missing/unlock` | Answers `404` with `{ "error": "account_not_found" }` |
 
 ## Steps
 
 1. Baseline: run the auth e2e suite and `node docs/tools/check-docs.mjs docs`.
-2. Tests: add the `AUTH-6` tests in `tests/auth.e2e.test.mjs` as expected failures.
+2. Tests: add the `SIGNIN.SESSION-6` tests in `tests/auth.e2e.test.mjs` as expected failures.
 3. Implementation: add `clearFailures` and the unlock route, then remove expected-failure markers.
 4. Run §Verification, update `architecture/sign-in.md` to current, and set `status: auditing`.
-5. Audit: run falsification and scenario audits on `AUTH-6` and `AJ3a`, then set `status: implemented`.
+5. Audit: run falsification and scenario audits on `SIGNIN.SESSION-6` and `SIGNIN.J-3a`, then set `status: implemented`.
 
 ## Verification
 
 ```bash
 node --test tests/auth.e2e.test.mjs
-# all tests pass, including AJ3a and AUTH-6
+# all tests pass, including SIGNIN.J-3a and SIGNIN.SESSION-6
 node docs/tools/check-docs.mjs docs
 # 0 error(s), 0 warning(s)
 ```
 
-Run a falsification audit on `AUTH-6` and a scenario audit on `AJ3a` (WORKFLOW §6.3) by an agent
+Run a falsification audit on `SIGNIN.SESSION-6` and a scenario audit on `SIGNIN.J-3a` (WORKFLOW §6.3) by an agent
 that did not write the code, recorded as a Verification entry and named in `audit`.

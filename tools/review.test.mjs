@@ -21,7 +21,7 @@ function committedProject () {
   return { root, hash: git(root, 'rev-parse', '--short', 'HEAD') }
 }
 
-/** secrets.md reviewed at `hash`, with SEC-1 and SEC-2 changed since. */
+/** secrets.md reviewed at `hash`, with STORE.SECRET-1 and STORE.SECRET-2 changed since. */
 function changeSecrets (root, hash) {
   const component = readFileSync(join(root, SECRETS), 'utf-8')
   const changed = edit(edit(component, 'only on NOT_FOUND.', 'only on NOT_FOUND, never on a timeout.'), 'Old versions are destroyed.', 'Old versions are destroyed after a day.')
@@ -30,7 +30,7 @@ function changeSecrets (root, hash) {
 
 describe('review', () => {
   test('a node of a map is marked when a document it leads to through a chain changed', () => {
-    const middle = '---\ntype: architecture\ntitle: Group\nprefix: M\ncodes: [GRP]\nverified: abc1234\n---\n\n# Group\n\n## Design\n\n### Role\n\nA group.\n\n```mermaid\nflowchart LR\n  secrets[Secrets]\n  click secrets "store/secrets.md"\n```\n'
+    const middle = '---\ntype: architecture\ntitle: Group\nnamespace: GROUP\ncodes: [RULE]\nverified: abc1234\n---\n\n# Group\n\n## Overview\n\nA group.\n\n```mermaid\nflowchart LR\n  secrets[Secrets]\n  click secrets "store/secrets.md"\n```\n'
     const root = project({ ...withUseCases(), 'docs/architecture/group.md': middle })
     git(root, 'init', '-q')
     const index = readFileSync(join(root, 'docs/README.md'), 'utf-8')
@@ -50,17 +50,17 @@ describe('review', () => {
   })
 
   test('a sequence diagram step naming a changed statement stands in a rect of its kind, and a flowchart node takes the class of its kind', () => {
-    const sequence = ['sequenceDiagram', '  A->>S: get', '  alt missing', '    S-->>A: undefined (SEC-1)', '  end', '  Note over A: kept (SEC-2)']
-    assert.deepEqual(highlight(sequence, { statements: new Map([['SEC-1', 'changed'], ['SEC-2', 'added']]), nodes: new Map() }), [
+    const sequence = ['sequenceDiagram', '  A->>S: get', '  alt missing', '    S-->>A: undefined (STORE.SECRET-1)', '  end', '  Note over A: kept (STORE.SECRET-2)']
+    assert.deepEqual(highlight(sequence, { statements: new Map([['STORE.SECRET-1', 'changed'], ['STORE.SECRET-2', 'added']]), nodes: new Map() }), [
       'sequenceDiagram', '  A->>S: get', '  alt missing',
-      '    rect rgba(154,103,0,0.15)', '      S-->>A: undefined (SEC-1)', '    end',
+      '    rect rgba(154,103,0,0.15)', '      S-->>A: undefined (STORE.SECRET-1)', '    end',
       '  end',
-      '  rect rgba(26,127,55,0.15)', '    Note over A: kept (SEC-2)', '  end'
+      '  rect rgba(26,127,55,0.15)', '    Note over A: kept (STORE.SECRET-2)', '  end'
     ])
-    assert.deepEqual(highlight(['flowchart LR', '  app --- XJ1 & XJ2'], { statements: new Map(), nodes: new Map([['XJ1', 'changed'], ['XJ2', 'added'], ['XJ9', 'changed']]) }), [
-      'flowchart LR', '  app --- XJ1 & XJ2',
-      '  classDef changed stroke:#9a6700,stroke-width:3px', '  class XJ1 changed',
-      '  classDef new stroke:#1a7f37,stroke-width:3px', '  class XJ2 new'
+    assert.deepEqual(highlight(['flowchart LR', '  app --- STORE.J-1 & STORE.J-2'], { statements: new Map(), nodes: new Map([['STORE.J-1', 'changed'], ['STORE.J-2', 'added'], ['STORE.J-9', 'changed']]) }), [
+      'flowchart LR', '  app --- STORE.J-1 & STORE.J-2',
+      '  classDef changed stroke:#9a6700,stroke-width:3px', '  class STORE.J-1 changed',
+      '  classDef new stroke:#1a7f37,stroke-width:3px', '  class STORE.J-2 new'
     ])
   })
 
@@ -71,10 +71,10 @@ describe('review', () => {
     assert.ok(page.includes(`<summary><b>architecture/store/secrets.md</b>: 2 statements changed since ${hash}</summary>`), page)
     assert.ok(!page.includes('<b>architecture/store/README.md</b>'))
     assert.ok(page.includes('> `getSecret` returns `undefined` only on <del>NOT_FOUND.</del> <ins>NOT_FOUND, never on a timeout.</ins>'))
-    assert.ok(page.includes('    rect rgba(154,103,0,0.15)\n      S-->>A: undefined (SEC-1)\n    end'))
-    assert.ok(page.includes('  app --- XJ1\n  classDef changed stroke:#9a6700,stroke-width:3px\n  class XJ1 changed'))
+    assert.ok(page.includes('    rect rgba(154,103,0,0.15)\n      S-->>A: undefined (STORE.SECRET-1)\n    end'))
+    assert.ok(page.includes('  app --- STORE.J-1\n  classDef changed stroke:#9a6700,stroke-width:3px\n  class STORE.J-1 changed'))
     assert.ok(page.includes('  click store "architecture/store/README.md"\n  classDef changed stroke:#9a6700,stroke-width:3px\n  class store changed'))
-    assert.ok(page.includes('- [RFC-0001: Cleanup](docs/rfcs/0001-cleanup.md), draft: SEC-2'))
+    assert.ok(page.includes('- [RFC-0001: Cleanup](docs/rfcs/0001-cleanup.md), draft: STORE.SECRET-2'))
   })
 
   test('the page shows what changed in the sections of the index on placement and on testing, whose comments do not count', () => {
@@ -123,6 +123,10 @@ describe('review', () => {
     git(root, 'commit', '-q', '-am', 'reviewed again')
     changeSecrets(root, head)
     assert.deepEqual(approve(join(root, 'docs'), [join(root, SECRETS)]).errors, [`${SECRETS.slice(5)} has changes that are not committed: commit them, then approve`])
+    git(root, 'commit', '-q', '-am', 'changed')
+    const background = join(root, 'docs/architecture/store/secrets.background.md')
+    writeFileSync(background, `${readFileSync(background, 'utf-8')}\n## History\n\nIt was otherwise.\n`)
+    assert.deepEqual(approve(join(root, 'docs'), [join(root, SECRETS)]).errors, [`${SECRETS.slice(5)} has changes that are not committed: commit them, then approve`], 'its background is reviewed with it')
     assert.deepEqual(approve(join(root, 'docs'), [join(root, 'docs/rfcs/0001-cleanup.md')]).errors, ['rfcs/0001-cleanup.md is not an architecture document'])
   })
 })

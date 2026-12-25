@@ -4,6 +4,7 @@ workflow: <version>
 levels: [unit, integration, e2e]
 audit-from: 1
 two-plane-from: 1
+landing-from: 1
 scenario-levels: [e2e]
 ---
 
@@ -29,9 +30,9 @@ the caller gives it the memory it works in, and it opens no file and starts no t
 
 ## Documents
 
-| Document | Prefix | Codes | Subject | Conforms |
+| Document | Namespace | Codes | Subject | Conforms |
 | :-- | :-- | :-- | :-- | :-- |
-| [`architecture/ring.md`](architecture/ring.md) | R | RING | the ring buffer | yes |
+| [`architecture/ring.md`](architecture/ring.md) | RING | BUFFER | the ring buffer | yes |
 | [`rfcs/`](rfcs/README.md) | — | — | implementation specifications, in implementation order | — |
 
 ## Testing and release

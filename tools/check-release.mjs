@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join, dirname, resolve, relative, basename, posix } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { analyze, createReport, printReport, sectionLines, CHANGE } from './check-docs.mjs'
+import { analyze, codeOf, createReport, idToken, printReport, sectionLines, CHANGE } from './check-docs.mjs'
 
 const KIND_LEVEL = { editorial: 0, compatible: 1, added: 2, breaking: 3 }
 const FIRST_CHECKED_WORKFLOW = '3.0.0'
@@ -155,7 +155,7 @@ function rfcKinds (doc) {
 function describeRfc (doc, statementIds, context) {
   const kinds = rfcKinds(doc)
   const text = doc.lines.join('\n')
-  const named = new Set([...kinds.keys(), ...statementIds.filter(id => new RegExp(`(?<![A-Za-z0-9-])${id}(?![0-9])`).test(text))])
+  const named = new Set([...kinds.keys(), ...statementIds.filter(id => idToken(id).test(text))])
   const owners = rfcFiles(doc).map(file => packageOf(file, context.packages)).filter(Boolean)
   return { doc, number: doc.front.number, title: doc.front.title, summary: rfcSummary(doc), kinds, named, packages: owners.length > 0 ? new Set(owners) : 'all' }
 }
@@ -184,7 +184,7 @@ function analyzeAt (tag, context) {
       mkdirSync(dirname(join(dir, file)), { recursive: true })
       writeFileSync(join(dir, file), git(context.root, ['show', `${tag}:${file}`]))
     }
-    return analyze(join(dir, context.docsPath))
+    return analyze(join(dir, context.docsPath), { former: context.head.names.former })
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
@@ -198,7 +198,7 @@ function workflowOf (analysis) {
   return index === undefined ? null : parseVersion(index.front.workflow)
 }
 
-const isComparable = (baseline, id) => !baseline.codes.other.has(id.split('-')[0])
+const isComparable = (baseline, id) => !baseline.codes.other.has(codeOf(id))
 
 /** What a current statement of the baseline has lost since: a level, its test files, or being current (WORKFLOW §11.2). */
 function statementWeakenings (before, after) {

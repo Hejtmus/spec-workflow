@@ -1,16 +1,14 @@
 ---
 type: architecture-index
 title: <Subject>
-prefix: <P>
+namespace: <SUBJECT>
 codes: []
 verified: <commit>
 ---
 
 # <Subject>
 
-## Design
-
-### Overview
+## Overview
 
 What the subject is, the components, and how they relate to other documents.
 
@@ -25,26 +23,14 @@ flowchart LR
 
 | Document | Codes | Covers |
 | :-- | :-- | :-- |
-| [`<component>.md`](<component>.md) | <CODE> | … |
+| [`<component>.md`](<component>.md) | <WORD> | … |
 
-<!-- Optional: Use cases and Scenarios that span the components, as in templates/architecture.md. -->
-
-### Decisions
-
-| # | Decision | Where |
-| :-- | :-- | :-- |
-
-### History
-
-*History.* …
-
-### Register
-
-<!-- Every ID defined in the directory, use cases included; scenarios, as sub-items, are not listed. -->
-
-| ID | Summary | State | Document |
-| :-- | :-- | :-- | :-- |
+<!-- Optional: Use cases here, and Scenarios at the end, that span the components, as in templates/architecture.md. -->
 
 ## Specification
+
+None.
+
+## Decisions
 
 None.

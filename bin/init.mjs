@@ -74,6 +74,7 @@ function nextSteps (update, previous) {
   }
   return [
     'Add to package.json scripts: "docs:check": "node docs/tools/check-docs.mjs docs"',
+    'Add the development dependency mermaid (13 or later), and run node docs/tools/check-diagrams.mjs docs in CI: it parses every diagram (WORKFLOW §5.4).',
     'Run it in CI, and before every commit that touches docs/. CI checks out the full history (fetch-depth: 0).',
     'In CI, after the build and the tests (JUnit XML), run: node docs/tools/record.mjs docs --junit <level>=<report.xml> … --build passed|failed, and keep verification.json (WORKFLOW §11.1).',
     'Release on every push to main: every package version with no release tag, only when verification.json passed (WORKFLOW §11.4).',
