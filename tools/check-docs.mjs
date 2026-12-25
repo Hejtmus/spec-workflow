@@ -490,6 +490,15 @@ function checkBracedBlocks (doc, lines, report) {
   for (const line of open) report.error(doc.path, line + 1, 'diagram', "'{' is not closed with '}'")
 }
 
+const MERMAID_ENTITY = /#\w+;/g
+
+/** In a sequence diagram `;` ends the statement, also inside the text of a message or a note (WORKFLOW §5.4). */
+function checkSemicolons (doc, lines, report) {
+  for (const { text, line } of lines) {
+    if (text.replace(MERMAID_ENTITY, '').replace(/;$/, '').includes(';')) report.error(doc.path, line + 1, 'diagram', "';' ends a statement in a sequence diagram, so Mermaid cannot read the text after it: write ',' or '#59;'")
+  }
+}
+
 /** A Mermaid diagram declares a known type, and its blocks open and close. Not a full parse (WORKFLOW §5.4). */
 function checkDiagram (doc, diagram, report) {
   if (diagram.end === doc.raw.length) return report.error(doc.path, diagram.start + 1, 'diagram', 'the mermaid block is not closed')
@@ -498,6 +507,7 @@ function checkDiagram (doc, diagram, report) {
   const type = checkDeclaration(doc, declaration, report)
   if (KEYWORD_BLOCKS[type] !== undefined) checkKeywordBlocks(doc, body, KEYWORD_BLOCKS[type], report)
   if (BRACED_TYPES.has(type)) checkBracedBlocks(doc, body, report)
+  if (type === 'sequenceDiagram') checkSemicolons(doc, body, report)
 }
 
 const diagramsIn = (doc, heading) => {

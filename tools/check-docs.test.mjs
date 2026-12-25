@@ -301,6 +301,14 @@ describe('check-docs', () => {
     assert.deepEqual(rules(project(withUseCases(withScenarioBody('  par\n    A->>S: read (SEC-1)\n  and\n    A->>S: read again: the end\n  end')))), [])
   })
 
+  test('a semicolon in the text of a sequence diagram ends the statement, so it is an error', () => {
+    const SEMICOLON = "diagram: ';' ends a statement in a sequence diagram, so Mermaid cannot read the text after it: write ',' or '#59;'"
+    const body = (text) => rules(project(withUseCases(withScenarioBody(text))))
+    assert.deepEqual(body('  A->>S: read (SEC-1); nothing written'), [SEMICOLON])
+    assert.deepEqual(body('  A->>S: read (SEC-1)\n  Note over A,S: typing sends nothing; the secret stays'), [SEMICOLON])
+    assert.deepEqual(body('  A->>S: read (SEC-1);\n  %% first; second\n  S-->>A: say #quot;hi#quot;#59; done'), [])
+  })
+
   test('the subgraphs of a flowchart and the braces of a class or entity diagram close', () => {
     assert.deepEqual(rules(project(withUseCases(edit(USE_CASES, '  end\n  app --- XJ1', '  app --- XJ1')))), ["diagram: 'subgraph' is not closed with 'end'"])
     assert.deepEqual(rules(project(withUseCases(edit(USE_CASES, '  app --- XJ1', '  app --- XJ1\n  constructor --> app')))), [])

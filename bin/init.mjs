@@ -14,6 +14,7 @@ const HOME = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const VENDORED = [
   ['WORKFLOW.md', 'WORKFLOW.md'],
   ['tools/check-docs.mjs', 'tools/check-docs.mjs'],
+  ['tools/check-diagrams.mjs', 'tools/check-diagrams.mjs'],
   ['tools/check-results.mjs', 'tools/check-results.mjs'],
   ['tools/check-release.mjs', 'tools/check-release.mjs'],
   ['tools/record.mjs', 'tools/record.mjs'],
