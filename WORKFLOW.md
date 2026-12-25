@@ -1,6 +1,6 @@
 ---
 type: workflow
-version: 5.4.0
+version: 6.0.0
 ---
 
 # Spec Workflow
@@ -44,7 +44,7 @@ described in RFC 2119 and RFC 8174 when, and only when, they appear in capitals.
 
 | Part | Owner | Agents |
 | :-- | :-- | :-- |
-| Architecture document, **Design** | the author: decisions, rationale | challenge assumptions, find gaps and edge cases, check against reality, draft for review |
+| Architecture document, **Design**: all but the Specification (§5.1) | the author: decisions, rationale | challenge assumptions, find gaps and edge cases, check against reality, draft for review |
 | Architecture document, **Specification** | the author reviews | write and maintain |
 | RFC | collaborative; the author reviews its test descriptions | elaborate in full technical detail under the author's guidance |
 | Tests | — | written from the Specification and the RFC, SHOULD be by an agent that has not seen the implementation (§8.2) |
@@ -60,7 +60,8 @@ to leave open.
 
 ```
 docs/
-  README.md                  index: the system, placement and testing diagrams, documents, ID prefixes, coverage, glossary, workflow version
+  README.md                  index: the system, placement and testing diagrams, documents, namespaces, coverage, glossary, workflow version
+  former-ids.md              what each ID was before the namespaces (§7.2), in a project that had other ones
   MAP.md                     generated views of the use cases, statements and scenarios (§5.7), optional
   WORKFLOW.md                verbatim copy of this file
   templates/                 skeletons for every document type, and worked examples
@@ -71,10 +72,12 @@ docs/
   tools/reuse.mjs            says whether an earlier run's reports hold for HEAD (§11.1)
   tools/review.mjs           writes the review page, and records the author's review (§5.6)
   tools/map.mjs              writes MAP.md (§5.7)
+  tools/check-diagrams.mjs   parses every diagram with Mermaid (§5.4)
   architecture/
     <subject>.md             a subject small enough for one file
+    <subject>.background.md  why it is as it is, and how it came to be (§5.2)
     <subject>/README.md      or a directory: an index document …
-    <subject>/<component>.md … and one document per component
+    <subject>/<component>.md … and one document per component, each with its background
   rfcs/
     README.md                the list of RFCs, in implementation order
     NNNN-<slug>.md           one RFC per file
@@ -84,8 +87,7 @@ A repository that holds several projects, such as the packages of a monorepo, MA
 project's documents apart, in `docs/<project>/architecture/` and `docs/<project>/rfcs/`, beside the
 shared `README.md`, `WORKFLOW.md`, `templates/` and `tools/`. Each RFC directory has its own
 `README.md`, the list of its RFCs. RFC numbers are one sequence across every RFC directory, so
-`RFC-NNNN` names one RFC in the whole repository. Prefixes and statement codes are unique across the
-repository too.
+`RFC-NNNN` names one RFC in the whole repository. Namespaces are unique across the repository too.
 
 `docs/` is at the repository root. The documentation checker runs from the repository root with
 `node docs/tools/check-docs.mjs docs`, before every commit that touches `docs/`, and in CI. The
@@ -98,68 +100,105 @@ Every document starts with front matter: `---` lines around `key: value` pairs. 
 
 | `type` | Keys |
 | :-- | :-- |
-| `docs-index` | `workflow`: the version of this file that the project follows; `levels`: the test levels of the project, such as `[unit, integration, e2e]` (§6.2); `sources`: the directories, from the repository root, whose files are checked for references (§6.4); `audit-from`: the number of the first RFC whose `audit` is required (§8.2); `two-plane-from`: the number of the first RFC that uses the Two-Plane structure and readability rules (§8.1); `scenario-levels`, required: the levels whose statements scenarios name, `[]` for none (§5.4); `prefix`: the ID prefix of the flows across documents under `## Flows` (§5.4) |
-| `architecture` | `title`; `prefix`: the ID prefix, unique in the project; `codes`: statement codes, unique in the project; `verified`: the commit at which the *current* text was last checked against the code; `conforms`: `false` only for a document written before the project adopted the workflow; `reviewed`: the commit at which the author last reviewed the document (§5.6) |
-| `architecture-index` | the same keys as `architecture`. The directory's documents share its `prefix` and its register. |
+| `docs-index` | `workflow`: the version of this file that the project follows; `levels`: the test levels of the project, such as `[unit, integration, e2e]` (§6.2); `sources`: the directories, from the repository root, whose files are checked for references (§6.4); `audit-from`: the number of the first RFC whose `audit` is required (§8.2); `two-plane-from`: the number of the first RFC that uses the Two-Plane structure and readability rules (§8.1); `scenario-levels`, required: the levels whose statements scenarios name, `[]` for none (§5.4); `landing-from`: the number of the first RFC that names in `written-against` what it changes (§8.2); `namespace`: the namespace of the flows across documents under `## Flows` (§5.4) |
+| `architecture` | `title`; `namespace`: the word that starts every ID of the subject, unique in the repository (§7.1); `codes`: the words that name its groups of statements, unique in the subject; `verified`: the commit at which the *current* text was last checked against the code; `conforms`: `false` only for a document written before the project adopted the workflow; `reviewed`: the commit at which the author last reviewed the document (§5.6) |
+| `architecture-index` | the same keys as `architecture`. The directory's documents share its `namespace`. |
+| `background` | none: the reasons and the history of the document it is named after (§5.2) |
+| `former-ids` | none: `former-ids.md` (§7.2) |
 | `rfc-index` | none: the list of the RFCs in its directory, `rfcs/README.md` |
 | `map` | none: `MAP.md`, written by `map.mjs` (§5.7) |
-| `rfc` | `number`; `title`; `status`: `draft`, `auditing`, `implemented` or `withdrawn` (§8.2); `commits`: the implementing commits, required when `auditing` or `implemented`; `audit`: the Verification entries that record its falsification audits, required when `implemented` (§8.2); `depends`: RFC numbers; `architecture`: the documents it changes; `commit-subject`: the commit message subject; `sections`: `legacy` only for an RFC written before the project adopted the workflow; `changes`: the kind of each statement change it makes, `[SEC-4 breaking, SEC-2 editorial]` (§11.3) |
+| `rfc` | `number`; `title`; `status`: `draft`, `auditing`, `implemented` or `withdrawn` (§8.2); `commits`: the implementing commits, required when `auditing` or `implemented`; `audit`: the Verification entries that record its falsification audits, required when `implemented` (§8.2); `depends`: RFC numbers; `architecture`: the documents it changes; `commit-subject`: the commit message subject; `sections`: `legacy` only for an RFC written before the project adopted the workflow; `changes`: the kind of each statement change it makes, `[SECRETS.READ-4 breaking, SECRETS.READ-2 editorial]` (§11.3); `written-against`: the commit whose statements it changes (§8.2) |
 
-A document in a directory (`architecture/<subject>/<component>.md`) takes `prefix` from its index
-and declares only `title`, `codes` and `verified`.
+A document in a directory (`architecture/<subject>/<component>.md`) takes `namespace` from its index
+and declares `title`, `codes` and `verified`, and `reviewed` and `conforms` like any other.
 
 ## 5. Architecture documents
 
 ### 5.1 Structure
 
-A conforming architecture document has exactly one `#` title and two `##` parts, in this order:
-`## Design` and `## Specification`.
+An architecture document answers, in this order: what is this, what must hold, what was decided, and how
+does it run. Everything else is in its background (§5.2), so that a reader who wants the picture reads one
+short document, and one who wants to change it knows where the reasons are.
 
-**Design** has `###` sections. The required ones appear in this order, and other sections MAY stand
-between them:
+A conforming architecture document has exactly one `#` title and these `##` parts, in this order:
 
-| Document type | Required Design sections |
+| Part | Holds | Required |
+| :-- | :-- | :-- |
+| `Overview` | what the subject is for and where its boundaries are, its diagram, `### Use cases` (§5.4) and `### Open findings`; an index has `### Documents` | yes |
+| `Specification` | `###` groups of `####` statements (§6), or `None.` | yes |
+| `Decisions` | the table of the decisions in force, one line each, or `None.` (§5.3) | yes |
+| `Scenarios` | the ways its use cases run (§5.4) | when one has scenarios |
+
+`### Open findings` is required, with `None.` when there is none; an index has it only when it has
+findings. No part stands twice. Other `###` sections MAY stand in the `Overview`.
+
+**Size.** A document holds at most 25 statements, and a statement at most 200 words outside its code
+blocks. The checker warns above either. A document that outgrows the limit is split by subject into a
+directory: no ID changes, because its files share its namespace (§7.1).
+
+**One place for each rule.** A rule is stated once, in its statement. An `Overview`, a decision, a finding
+and another document name the statement, and do not repeat what it says.
+
+"The Design" is everything but the Specification: the other parts of the document, and its background.
+
+### 5.2 Backgrounds and markers
+
+`<document>.background.md` stands beside its document and holds why the document is as it is, and how it
+came to be. Nothing in it is normative, and it is `type: background`. Its `##` sections, each left out when
+it has nothing to say, are in this order:
+
+| Section | Holds |
 | :-- | :-- |
-| `architecture` | `Role`, `Decisions`, `Findings`, `History`, `Verification` |
-| `architecture-index` | `Overview`, `Documents`, `Decisions`, `History`, `Register` |
+| `Reasons` | `### D-1` for each decision of the document, with its *Why:* and *Cost:*; and each superseded decision, marked *History.*, which the document no longer lists |
+| `Author decisions` | the table of the author's decisions, with their dates |
+| `Closed findings` | the findings that are fixed or withdrawn |
+| `Verification` | what the tests cover, spikes, and audits |
+| `History` | previous states |
+| `Register` | in the background of an index, optional: every ID of the directory (§7.1) |
 
-A required section with nothing to say contains `None.` A component that actors use directly MAY add
-`Use cases` and `Scenarios` after `Role` (§5.4).
+**An agent reads the reasons before it changes.** Whoever changes a statement first reads the decisions that
+name it, and their reasons in the background. The document alone is enough to use the subject, not to
+change it.
 
-**Specification** has `###` groups of `####` statements (§6). An index document without shared
-statements contains `None.`
-
-An architecture document holds no critique. A design decision states its trade-off in its
-*Why:* and *Cost:* lines (§5.3). The critique of a change lives in its RFC (§8.1). A change to an
-architecture document without an RFC, such as a new decision, finding or open question, is presented
+An architecture document holds no critique, and neither does its background. A design decision states its
+trade-off in its *Why:* and *Cost:* lines (§5.3). The critique of a change lives in its RFC (§8.1). A change
+to an architecture document without an RFC, such as a new decision, finding or open question, is presented
 to the author with its critique (**Pros**, **Cons & trade-offs**, **Blindspots & missed edge
 cases**) in the review, not in the document.
-
-### 5.2 Markers
 
 | Marker | Meaning |
 | :-- | :-- |
 | none | current: implemented and true at the `verified` commit |
 | **New** | decided, not yet implemented. Names its RFC, or says `no RFC yet`. Removed when the RFC lands. |
-| *History.* | a previous state, kept short: what it was, why it changed, and when |
+| *History.* | a previous state, kept short, in the background: what it was, why it changed, and when |
 
 Facts are labeled by how they are known: by experiment (a spike, with its date and setup), from
 external documentation (named), or not yet verified.
 
-### 5.3 Design entries
+### 5.3 Entries
 
-- **Author decisions** (`U`) are rows of the Decisions table: `| GU1 | … | … |`.
-- **Design decisions** (`D`) are paragraphs that start with `**GD1. Title.**`, followed by `*Why:*` and `*Cost:*`.
-- **Findings** (`F`) are rows of the Findings table: `| GF1 | finding | state |`. A fixed finding keeps its row, marked *History.*
-- **Verifications** (`S`) start with `**GS1, …**`, as a paragraph or a list item, or are rows of a table: `| GS1a | … |`. A falsification audit (§6.3) is recorded as one.
-- **Open questions** (`Q`) are rows of an `Open questions` table: `| GQ1 | question | recommendation |`.
-- **Use cases** (`J`, for journeys) are rows of a `Use cases` table: `| GJ1 | use case | actors | statements |`. A **scenario** of a use case is a sub-item, a paragraph that starts with `**GJ1a. Title.**`, followed by its sequence diagram (§5.4).
+| Entry | Where | Form |
+| :-- | :-- | :-- |
+| Design decision (`D`) | `## Decisions` of the document | `\| D-1 \| the decision, in one line \| its statements \| [why](<document>.background.md#d-1) \|` |
+| Its reasons | `## Reasons` of the background | `### D-1`, then *Why:* and *Cost:* |
+| Finding (`F`), open | `### Open findings` of the document | `\| F-1 \| finding \| state \|` |
+| Finding, closed | `## Closed findings` of the background | the same row, with how it was closed |
+| Author decision (`U`) | `## Author decisions` of the background | `\| U-1 \| date: decision \| where it shows \|` |
+| Verification (`S`) | `## Verification` of the background | starts with `**S-1, …**`, as a paragraph or a list item, or is a row of a table. A falsification audit (§6.3) is recorded as one. |
+| Open question (`Q`) | `### Open questions` of the `Overview` | `\| Q-1 \| question \| recommendation \|` |
+| Use case (`J`, for journeys) | `### Use cases` of the `Overview` | `\| J-1 \| use case \| actors \| statements \|` |
+| Scenario (`J`, a sub-item) | `## Scenarios` of the document | `### SUBJECT.J-1a · Title`, followed by its sequence diagram (§5.4) |
+
+- An entry is defined in the place the table gives it, once. Elsewhere, its ID is a mention, also at the start of a row or a list item. An entry that stands only elsewhere is an error.
+- Every decision of the document has its reasons in the background, and the checker reports one that has none.
+- A finding moves to the background when it is closed: its state starts with `fixed`, `withdrawn` or `closed`, or it is marked *History.* One the author accepts as it is still holds, so it stays among the open ones, with its state saying so.
+- Its `U` and `S` entries, and its closed findings, are named from anywhere by their IDs, like every other entry (§7).
 
 ### 5.4 Diagrams
 
 Diagrams are the way into the documents. A reader starts at the system, goes down to a component,
 then to one of its scenarios, and only then reads the statements that scenario names. Diagrams are
-Mermaid, in `mermaid` fenced blocks, in `docs/README.md`, in the Design part of architecture
+Mermaid, in `mermaid` fenced blocks, in `docs/README.md`, in the `Overview` and `Scenarios` of architecture
 documents, and in RFCs. They are diffed and edited like the text around them.
 [`templates/example-architecture.md`](templates/example-architecture.md) shows every kind in one
 conforming document.
@@ -174,9 +213,9 @@ statement holds and the diagram is corrected. When a diagram and the code disagr
 | System | `flowchart`, a `subgraph` per boundary (C4-style) | `## System` of `docs/README.md`; the `Overview` of each architecture index | always |
 | Placement | `flowchart`, a `subgraph` per boundary and per instance | `## Placement` of `docs/README.md` | always; a sentence when there is nothing to draw |
 | Testing and release | `flowchart` | `## Testing and release` of `docs/README.md`, small, and the document it links | always; a sentence when that says it all |
-| Component | `flowchart`; `classDiagram`, `erDiagram` or `stateDiagram-v2` where relations, a data model or states matter | the component's `Role` | when its parts or dependencies are worth seeing |
+| Component | `flowchart`; `classDiagram`, `erDiagram` or `stateDiagram-v2` where relations, a data model or states matter | the component's `Overview` | when its parts or dependencies are worth seeing |
 | Use case | `flowchart` | `### Use cases` | when actors use the component directly |
-| Sequence | `sequenceDiagram` | `### Scenarios`, after the scenario's paragraph | for each scenario, unless it is one request and its response |
+| Sequence | `sequenceDiagram` | `## Scenarios`, under the scenario's heading | for each scenario, unless it is one request and its response |
 
 A diagram stays at the level of its document. The system diagram shows the components and the
 external systems, and, in a repository of several projects, one `subgraph` per project. A
@@ -195,7 +234,7 @@ click auth "architecture/sign-in.md"
 Every architecture document outside a directory, and every index, is reached from `docs/README.md`
 by following `click` links: directly, or through the documents they link. Only a node a flowchart draws
 links, on the diagrams of the map: `## System`, `## Placement` and `## Testing and release` of
-`docs/README.md`, the `Overview` of an index and the `Role` of a document. `docs/MAP.md` and the RFCs
+`docs/README.md`, and the `Overview` of an index or a document, outside its `### Use cases`. `docs/MAP.md` and the RFCs
 are not on the way. A small project links them all from its system diagram. A larger one links groups, and the document of each
 group links what is under it, so that no diagram outgrows its level. An `Overview` links every
 document of its directory. Two documents that a scenario joins, by naming statements of both, are
@@ -226,29 +265,29 @@ as a verb and an object: *Sign in*, *Recover password*. An actor is a role or an
 never a component of the system. A component has use cases when users or external systems cross its
 boundary. A library used only inside the system has none. Use cases that span the components of a
 directory belong in its index. Use cases whose components share no index are **flows**: they
-belong under `## Flows` in `docs/README.md`, with their scenarios, and take the `prefix` that
+belong under `## Flows` in `docs/README.md`, with their scenarios, and take the `namespace` that
 `docs/README.md` declares. Each is a row of the `Use cases` table (§5.3), which MAY add
 columns, such as the configurations that offer a use case when not all of them do. In the use-case
 diagram, actors stand outside a `subgraph`, the system boundary, and each use case is a stadium node
-whose node ID is its ID: `AJ1([Sign in])`. `---` joins an actor to a use case, and `-. includes .->`
+whose node ID is its ID: `J-1([Sign in])`. `---` joins an actor to a use case, and `-. includes .->`
 and `-. extends .->` relate use cases.
 
 **Scenarios.** A scenario is one way a use case runs, as the actor tells the ways apart: it succeeds,
-the password is wrong. It is a sub-item of its use case (`AJ1a`), a paragraph followed by its
+the password is wrong. It is a sub-item of its use case (`SIGNIN.J-1a`), a heading followed by its
 sequence diagram. Its participants are the actor, the components of the system diagram, and the
 external systems. `alt`, `opt`, `loop` and `par` show the variations within it. An outcome the actor
 tells apart is a scenario of its own. A step that a statement makes observable names the statement,
-`A-->>W: 401 invalid_credentials (AUTH-2)`. A sequence diagram is not a test specification: the
+`A-->>W: 401 invalid_credentials (SESSION-2)`. A sequence diagram is not a test specification: the
 statements it names are. Scenarios plan the end-to-end tests, and a step whose result an actor sees,
 but which no statement covers, is a gap in the Specification, filled before its test is written.
 
 **Traceability.** The chain actor → use case → scenario → statements → tests is a chain of IDs, each
 stated once:
-- A use case names statements in its row. A scenario names them in its paragraph and in its
-  diagrams, up to the next entry or heading. Prose elsewhere links nothing. A use case also has the
+- A use case names statements in its row. A scenario names them in the paragraph
+  under its heading and in its diagrams, up to the next entry or heading. Prose elsewhere links nothing. A use case also has the
   statements of its scenarios, so a use case with scenarios leaves its own `Statements` empty.
 - A test carries the IDs of the statements it checks (§6.2). A test that walks a scenario also carries
-  the scenario's ID, with a statement the scenario names at the test's level: `it('AJ1a, AUTH-1, AUTH-3: signs in and keeps the session', …)`. One test MAY walk
+  the scenario's ID, with a statement the scenario names at the test's level: `it('SIGNIN.J-1a, SIGNIN.SESSION-1, SIGNIN.SESSION-3: signs in and keeps the session', …)`. One test MAY walk
   several scenarios. A test never carries the ID of a use case: a use case has the coverage of its
   scenarios.
 - `docs/README.md` names in `scenario-levels` the levels that run the system as its users meet it,
@@ -274,7 +313,7 @@ its Specification, with what changes marked. In a flowchart, the changed nodes t
 classDef new stroke:#1a7f37,stroke-width:3px
 classDef changed stroke:#9a6700,stroke-width:3px
 classDef removed stroke:#cf222e,stroke-dasharray:5 5
-class AJ3 new
+class J-3 new
 ```
 
 In a sequence diagram, the changed steps stand in a `rect`: `rect rgba(26,127,55,0.15)` for new,
@@ -296,8 +335,13 @@ its full grammar: a known diagram type, a flowchart direction, `subgraph`, `alt`
 `par`, `critical`, `break`, `rect` and `box` closed by `end`, `else`, `and` and `option` inside their
 blocks, and the braces of class, entity and state diagrams. Every ID and statement a diagram names
 resolves (§7), and every `click` target exists. A document missing from its map, and two documents
-a scenario joins with no edge between them on the map, are warnings. To see a diagram, render it:
-GitHub renders it in place, and a project MAY render every diagram in CI with the Mermaid CLI.
+a scenario joins with no edge between them on the map, are warnings. In a sequence diagram, `;` ends the
+statement, so Mermaid cannot read the text after it: the checker reports it as an error, and the text takes
+`,` or `#59;` instead.
+
+`check-diagrams.mjs` reads every diagram with Mermaid itself (§9), so that none reaches a reader as an error
+message. It needs the development dependency `mermaid`, 13 or later. A project with a package manager for
+JavaScript MUST run it in CI (§11.1); another one relies on the checks above.
 
 ### 5.5 Terms
 
@@ -308,15 +352,15 @@ say the same with different words are a finding.
 
 ### 5.6 Review
 
-The author reviews a document's Specification and Design, and records the review in its front
+The author reviews a document and its background, and records the review in its front
 matter: `reviewed: 9b8d33b`, a commit in the history of `HEAD`. `reviewed` is the author's, as
 `verified` is the code's: an agent never sets it. The author sets it to `HEAD` with
 `node docs/tools/review.mjs docs --approve <document> …`, which refuses a document with changes that
 are not committed.
 
 A review covers the document's **items**: each statement, without its `Test:` and `State:` lines,
-which record the code's progress; each Design entry, with its paragraphs and diagrams up to the next
-entry or heading; and the rest of each section, its prose and diagrams, named by its heading. The
+which record the code's progress; each entry, with its paragraphs and diagrams up to the next
+entry or heading, those of the background included; and the rest of each section, its prose and diagrams, named by its heading. The
 front matter and the register are not items. An item **changed since the review** differs from the
 item at `reviewed`, whitespace aside, or was added or removed since. The checker warns about each
 document with changed items, and names them. The verification record counts the documents reviewed
@@ -349,7 +393,7 @@ every change it shows.
 ### 6.1 Statements
 
 ```
-#### SEC-4 · Absence is only NOT_FOUND
+#### SECRETS.READ-4 · Absence is only NOT_FOUND
 
 `getSecret` returns `undefined` when, and only when, the call fails with gRPC `NOT_FOUND` (5).
 Every other failure propagates unchanged.
@@ -358,7 +402,8 @@ Every other failure propagates unchanged.
 - Level: unit, e2e
 ```
 
-- The heading is `#### <CODE>-<n> · <short title>`. `CODE` is one of the document's `codes`.
+- The heading is `#### <NAMESPACE>.<CODE>-<n> · <short title>`, the ID in full (§7.1). `CODE` is one of the document's `codes`.
+- **A statement holds one rule**, in at most 200 words outside its code blocks (§5.1). Cases are a table, a protocol numbered steps, and a data format or a signature a code block, not prose.
 - **The text is normative.** Plain present tense means MUST. Capitalized **SHOULD** and **MAY** mark weaker requirements.
 - **`- Test:`** is required, in one of these forms (§6.2):
   - `` - Test: `path/a.test.ts`, `path/b.test.ts` ``: the files whose tests check the statement;
@@ -366,13 +411,13 @@ Every other failure propagates unchanged.
   - `- Test: unverified`, optionally followed by ` (reason)`;
   - `- Test: none yet`, only for a **New** statement.
 - **`- Level:`** is required, except for a removed statement. It lists the test levels at which the statement MUST be verified, from the project's `levels`, separated by commas (§6.2). The author decides them when reviewing the statement. A level that applies but cannot be met yet is **wanted**, with the reason: `- Level: unit (wanted e2e: no run reaches the target yet)`. A wanted level is not required and stops no release. It stays on the line, so lowering a level does not lose it, and moves into the list when its test exists.
-- **`- State:`** is present only for a statement that is not current: `new (RFC-NNNN)`, `new (no RFC yet)`, or `removed (RFC-NNNN)`. A removed statement keeps its block, with its title struck through: `#### ~~SEC-9 · …~~`.
+- **`- State:`** is present only for a statement that is not current: `new (RFC-NNNN)`, `new (no RFC yet)`, or `removed (RFC-NNNN)`. A removed statement keeps its block, with its title struck through: `#### ~~SECRETS.READ-9 · …~~`.
 - **Numbers are never reused.** Gaps are allowed.
 - **The boundary test:** *would a different but correct implementation have to match this?* If yes, it is a statement. If not, like a file path or an internal helper name, it belongs only in an RFC.
 - **Code and pseudo-code** MAY express a statement, or a Design entry, more precisely than prose, in a fenced block. A block in the language of the code, such as a signature, a type, a data format or an example call, is normative as written. A block tagged `pseudo` is normative only for the behavior it makes observable. Its structure, names and steps are not normative, so a different implementation with the same observable behavior conforms.
 
   ````
-  #### SEC-5 · Reads retry only transient failures
+  #### SECRETS.READ-5 · Reads retry only transient failures
 
   ```pseudo
   for attempt in 1..3:
@@ -388,7 +433,7 @@ Every other failure propagates unchanged.
 
 ### 6.2 Tests
 
-- A test that checks a statement carries the statement's ID in its title as the report names it, for example `it('SEC-4: reads a missing secret as undefined', …)`. A test that checks several statements carries each ID. A test that walks a scenario also carries the scenario's ID (§5.4). Where a test's name must be an identifier, as in C, and so has no spaces, the ID is written with an underscore: `test_SEC_4_reads_a_missing_secret`.
+- A test that checks a statement carries the statement's ID in its title as the report names it, in full, for example `it('SECRETS.READ-4: reads a missing secret as undefined', …)`. A test that checks several statements carries each ID. A test that walks a scenario also carries the scenario's ID (§5.4). Where a test's name must be an identifier, as in C, and so has no spaces, the ID is written with underscores: `test_SECRETS_READ_4_reads_a_missing_secret`.
 - `- Test:` names the files that hold those tests, by path from the repository root. The documentation checker confirms that each file exists and contains the ID. A new statement keeps `none yet` until its RFC's code is committed, even when its tests are written first.
 - **A statement is tested at the boundary it describes.** A mock of what the statement is about proves nothing about it. The level follows from the statement:
   - a statement about the contract of a function or module: a **unit** test through its public interface;
@@ -432,8 +477,17 @@ Finding. So is an outcome an `alt` of the scenario shows that no test reaches. A
 every scenario an RFC adds or changes, at the same point and recorded in the same way as the
 falsification audit.
 
-The remaining trust is in the auditor. It is reduced by running the audit in a separate session,
-preferably on a different model. The author's occasional reading of code is a sample that shows how
+**Checks by another model family.** Models of one family tend to miss the same things. Work written by one
+SHOULD be attacked by a model of another family, in a separate session: like slices of Swiss cheese, each
+has holes, and they rarely line up.
+- The audits above SHOULD run on such a model, and their Verification entry SHOULD name the model that wrote the work and the one that audited it.
+- An RFC SHOULD be attacked the same way before its tests are written, when a mistake is cheapest to fix, and the tests before the code.
+- The author reads twice, each time after a check, when its findings are dealt with: the RFC, before its tests are written, and the code, if at all, once the RFC, the tests and the code have all been checked and the tests pass. The reading then goes to what the checks cannot see.
+
+These checks cost tokens. Which of them a change is worth is a judgment: a small RFC may need none beyond
+the audits that MUST run.
+
+The remaining trust is in the auditor. The author's occasional reading of code is a sample that shows how
 far the auditor can be trusted. It is not a step of the workflow.
 
 ### 6.4 References from code
@@ -441,7 +495,7 @@ far the auditor can be trusted. It is not a step of the workflow.
 The code explains itself through names and small functions. The reason behind it lives in the
 architecture document, which must hold it anyway (principle 2), not in a comment.
 
-- A comment SHOULD consist only of references to IDs, for example `// SEC-4, GD5`. A reader
+- A comment SHOULD consist only of references to IDs, written in full, for example `// SECRETS.READ-4, SECRETS.D-5`. A reader
   follows them to the statement or the decision.
 - A comment that explains is a missing name or a missing document entry. The fix is a better name, a
   smaller function, or a Design entry, which the comment then references.
@@ -450,9 +504,11 @@ architecture document, which must hold it anyway (principle 2), not in a comment
 - A doc comment on an exported API is exempt. Editors and generated references show it to the
   API's users, who do not read the architecture documents. It MAY explain, and MAY reference IDs.
 - Every reference resolves. When `docs/README.md` lists `sources`, the documentation checker reads
-  every file that git tracks under them, outside `docs/`, and skips binary files. Each token with a
-  declared prefix or statement code, whether in a comment, a string or a test title, MUST be
-  defined. A statement it names MUST NOT be removed. The check needs a git repository.
+  every file that git tracks under them, outside `docs/`, and skips binary files and each `CHANGELOG.md`, which
+  says what a release said. Each ID of a declared
+  namespace, whether in a comment, a string or a test title, MUST be defined. A former ID (§7.2) is an
+  error, and a statement named without its namespace a warning, because a word such as `PAGE-1` may mean
+  something else in code. A statement it names MUST NOT be removed. The check needs a git repository.
 
 ### 6.5 Testing techniques
 
@@ -472,10 +528,34 @@ through an RFC.
 
 ## 7. IDs
 
-- Each architecture document or directory has a `prefix` of capital letters. IDs are the prefix, a category letter (`U`, `D`, `F`, `S`, `Q`, `J`) and a number, for example `GD4`. A lowercase letter MAY follow for sub-items, as in `GS1a`.
-- An ID is defined exactly once. Its number is never reused, and it keeps its number when its text moves between files.
-- A directory's index keeps a `### Register` table, `| ID | summary | state | document |`, listing every ID defined in the directory, without sub-items.
-- Every mention of a prefixed ID, or of a statement such as `SEC-4`, anywhere in `docs/`, diagrams included, resolves to a definition.
+### 7.1 Namespaces
+
+Every subject has a **namespace**: a word in capital letters, unique in the repository, declared by its
+document or, for a directory, by its index. Every ID of the subject starts with it:
+
+| ID | Names |
+| :-- | :-- |
+| `COMPONENTS.PAGE-14` | a statement: the namespace, one of the subject's `codes`, and a number |
+| `COMPONENTS.D-22` | an entry (§5.3): a category letter, `U`, `D`, `F`, `S`, `Q` or `J`, and a number |
+| `COMPONENTS.J-5d` | a sub-item: a lowercase letter MAY follow the number of an entry |
+
+- **A namespace names a subject, not a file.** The documents of a directory share it, so splitting a document or moving a statement within its subject changes no ID.
+- **Codes are words, of two letters or more.** They are unique in their subject only: `GCP.STORAGE-1` and `AWS.STORAGE-1` are two statements, and their numbers have nothing to do with each other. Each code belongs to one document, which its index lists, so an ID leads to its file.
+- **An ID is written in full** in code, in test titles, in RFCs, in the documents of other subjects, and in the headings of statements and scenarios. **Inside its own subject it MAY be short**, without the namespace: `PAGE-14`, `D-22`. An ID in full is also right there. The flows of `docs/README.md` are a subject of their own (§5.4); every other ID it names is in full.
+- **What looks like an ID is one.** In an architecture document, `S-3` or `Q-1` is an entry of its subject, wherever it stands but in an address, and an error when none has that ID. Write a word that means something else another way: `S3`, `Q1`.
+- An ID is defined exactly once. Its number is never reused, and gaps are allowed.
+- Every mention of an ID anywhere in `docs/`, diagrams included, resolves to a definition.
+- The background of a directory's index MAY keep a `## Register` table, `| ID | summary | state | document |`. When it does, it lists every ID defined in the directory, without sub-items.
+
+### 7.2 Former IDs
+
+A project that adopted the workflow before 6.0 had other IDs: `PGE-14` and `ND22`. `docs/former-ids.md` says
+what each former code and prefix is now, in a table `| Former | Now |`: `PGE` is `COMPONENTS.PAGE`, and `N` is
+`COMPONENTS`. The numbers did not change, so no two former words are the same one now. The file is written
+once, by the migration (§10).
+
+- Frozen RFCs, changelogs, commits and release tags keep their former IDs. The checkers read those through the table, so a frozen RFC still resolves, and a release is compared with a baseline from before the migration.
+- Anywhere else, in a document or in code, a former ID is an error.
 
 ## 8. RFCs
 
@@ -507,7 +587,7 @@ Its `##` sections are split into two planes, in order:
   abstract prose. Plane 1 MUST NOT contain internal repository source paths (`packages/...`,
   `src/...`), internal source filenames or extensions (`.ts`, `.js`, `.svelte`, etc.), internal
   helper names, mock or harness wiring, or positional references to external documents
-  (`PGE-14's second row`).
+  (`COMPONENTS.PAGE-14's second row`).
 - **Plane 2 — Implementation & Proof (Agent Blueprint):** `Implementation`, `Files`, `Tests`, `Steps`,
   `Verification`. Everything an implementing agent needs that is internal to the codebase belongs
   here.
@@ -546,7 +626,7 @@ declaring `## Implementation`) MUST follow these rules; conforming architecture 
 | Data shapes, schemas, APIs | Prose inside table cells | Fenced code blocks (`ts`, `json`, `pseudo`) in Plane 1 (public) or Plane 2 (internal) |
 | Multi-step UI / protocol flows | Semicolon-chained paragraphs | Numbered steps or sequence diagrams |
 | Test cases | Bullet-list or multi-scenario semicolon chains | `### \`<file>\` (<level>)` + `\| Title \| Given \| When \| Then \|` (1 scenario/row) |
-| Cross-references | Positional refs (`PGE-14's second row`) or bare ID ranges (`NU13 to NU17`) | `ID (short label)` (e.g. `PGE-14 (reference save limits)`) |
+| Cross-references | Positional refs (`COMPONENTS.PAGE-14's second row`) or bare ID ranges (`COMPONENTS.U-13 to COMPONENTS.U-17`) | `ID (short label)` (e.g. `COMPONENTS.PAGE-14 (reference save limits)`) |
 
 To prevent prose-encoded logic, `check-docs.mjs` enforces deterministic density caps on Two-Plane
 RFCs: at most 35 words per table cell, at most 35 words and 1 semicolon per prose sentence (outside
@@ -558,13 +638,14 @@ shows a conforming Two-Plane RFC.
 ### 8.2 Lifecycle
 
 1. **Draft.** The architecture document marks the target statements **New** with `State: new (RFC-NNNN)`, and the RFC specifies the change.
-2. **Tests.** An agent session that has not seen the implementation SHOULD write the RFC's tests from the Specification and the RFC, before the code. They are marked as expected failures (for example `it.fails`), so the test suite still passes. `check-docs.mjs` allows the marker, and `check-results.mjs` does not for a current statement, so such a commit is not releasable. The one exception is a test that reproduces a Finding not marked *History.*, whose row names the statement, and that cites it just above: `// RXF11`. It stays marked until the Finding is fixed, when `it.fails` turns red, or for good when the author accepts it. Its statement is a known failure: it does not count as verified, the verification record lists it (§11.2), and a release may still happen.
-3. **Implementation.** The agent follows the RFC. It removes the expected-failure markers and does not change what a test asserts. A contradiction with reality, including a test that turns out to be wrong, is corrected in the RFC, and in the architecture document if needed, **before** the code is committed (discovery rule). The architecture document then drops the markers, names the test files, and updates `verified`. The RFC gets `status: auditing` with `commits`.
+2. **Tests.** An agent session that has not seen the implementation SHOULD write the RFC's tests from the Specification and the RFC, before the code. They are marked as expected failures (for example `it.fails`), so the test suite still passes. `check-docs.mjs` allows the marker, and `check-results.mjs` does not for a current statement, so such a commit is not releasable. The one exception is a test that reproduces a Finding not marked *History.*, whose row names the statement, and that cites it just above: `// RECEIPTS.F-11`. It stays marked until the Finding is fixed, when `it.fails` turns red, or for good when the author accepts it. Its statement is a known failure: it does not count as verified, the verification record lists it (§11.2), and a release may still happen.
+3. **Implementation.** The agent follows the RFC. It removes the expected-failure markers and does not change what a test asserts. A contradiction with reality, including a test that turns out to be wrong, is corrected in the RFC, and in the architecture document if needed, **before** the code is committed (discovery rule). The architecture document then drops the markers, names the test files, and updates `verified`. The RFC gets `status: auditing` with `commits`. **Every change reaches the documents:** an RFC names in `written-against` the commit whose statements it changes, the one it was written on. While it is `auditing`, the checker compares each statement of its `changes` with that commit. One whose text, title and state are still the same is an error: the RFC says it changed, and the Specification still says what was true before. So is one that is still marked **New**, because its code is committed. `written-against` is required from the RFC that `docs/README.md` names in `landing-from` on.
 4. **Audit.** An agent that did not write the code runs a falsification audit (§6.3) of every statement the RFC adds or changes, and a scenario audit of every scenario it adds or changes. Each counterexample is a Finding of the architecture document.
 5. **Amendment.** An open finding of the audit is fixed in the same RFC, edited in place. Its Summary names the finding, and its Specification, `changes`, Tests, Steps and Critique change to cover the fix. The fix goes through steps 2 and 3 like the rest of the RFC: its tests are written first, its code is committed on its own, and its commits are added to `commits`. The statements it adds or changes are audited again (step 4).
-6. **Implemented.** When no finding of the RFC's audits is open, or the author accepts each one that is, the RFC gets `status: implemented` and `audit`, the Verification entries of its audits. An accepted finding keeps its row, with its state saying it is accepted. From now on the RFC is **frozen**: its content is never edited again. A change of layout (§3) MAY
-   move it, and then rewrites only its relative links and the paths that name moved documents, in its
-   front matter and its text, so they resolve again. The move is committed on its own.
+6. **Implemented.** When no finding of the RFC's audits is open, or the author accepts each one that is, the RFC gets `status: implemented` and `audit`, the Verification entries of its audits. An accepted finding keeps its row, with its state saying it is accepted. From now on the RFC is **frozen**: its content is never edited again. A change of layout (§3) or of
+   the IDs (§7.2) MAY move it, or what it links, and then rewrites only its relative links and the paths that
+   name moved documents, in its front matter and its text, so they resolve again. The change is committed on
+   its own.
 7. A later change is a new RFC that references the old one.
 
 `audit` is required from the RFC that `docs/README.md` names in `audit-from` on. The RFCs before it
@@ -589,14 +670,14 @@ checks out the full history.
 
 `check-docs.mjs` checks, and exits non-zero on any error:
 
-1. front matter: types, required keys, enums, unique prefixes and codes, the workflow version against `docs/WORKFLOW.md`, `audit-from` and `two-plane-from` as RFC numbers, `reviewed` in the history of `HEAD`, and, as warnings, `audit-from` or `two-plane-from` not set;
-2. structure: the `#` title, the `##` parts and required `###` sections in order;
+1. front matter: types, required keys, enums, unique namespaces and codes, the workflow version against `docs/WORKFLOW.md`, `audit-from`, `two-plane-from` and `landing-from` as RFC numbers, `reviewed` in the history of `HEAD`, and, as warnings, `audit-from`, `two-plane-from` or `landing-from` not set;
+2. structure: the `#` title, the `##` parts and required `###` sections once and in order, and the sections of each background, which belongs to a document (§5.1, §5.2); as warnings, a statement of more than 200 words and a document of more than 25 statements;
 3. statements: heading format, a code the document declares, no duplicates, the form of the `Test:` line, a `Level:` line naming declared levels, each named test file existing and containing the ID, valid `State:` values, `none yet` only for **New** statements;
-4. IDs: defined once, every mention defined, diagrams included, registers complete and not stale; each use case and scenario names a statement and no removed one, and a scenario's use case is defined (§5.4);
-5. RFCs: file name against `number`, required sections (Two-Plane from `two-plane-from` on, v5.x before it) and critique paragraphs unless `sections: legacy`, each item of `changes` naming a defined statement and a kind, `commits` present and in the history of `HEAD` when `auditing` or `implemented`, each item of `audit` a defined Verification entry, `audit` present when `implemented` and numbered from `audit-from` on, every RFC listed in the `rfcs/README.md` of its directory, and, as a warning, an RFC number used twice;
+4. IDs: defined once and in their place (§5.3), every mention defined, diagrams included, in a namespace of the project, in full outside their subject, and none a former one (§7); each row of `former-ids.md` naming one new word; a register complete and not stale; the reasons of every decision in the background, and no closed finding among the open ones (§5.3); the heading of a scenario in its form; each use case and scenario names a statement and no removed one, and a scenario's use case is defined (§5.4);
+5. RFCs: file name against `number`, required sections (Two-Plane from `two-plane-from` on, v5.x before it) and critique paragraphs unless `sections: legacy`, each item of `changes` naming a defined statement and a kind, each of them current and changed since `written-against` while the RFC is `auditing` (§8.2), `commits` present and in the history of `HEAD` when `auditing` or `implemented`, each item of `audit` a defined Verification entry, `audit` present when `implemented` and numbered from `audit-from` on, every RFC listed in the `rfcs/README.md` of its directory, and, as a warning, an RFC number used twice;
 6. links: every relative link and `click` target resolves to a file, and every `#anchor` to a heading;
-7. references from code: when `sources` is set, every ID and statement named in a tracked source file is defined, and no named statement is removed (§6.4);
-8. diagrams: each `mermaid` block declares a Mermaid diagram type and closes its blocks, and none stands in a Specification; `docs/README.md` has a `## System` diagram and each architecture index one in its `Overview`; every current statement at a level of `scenario-levels` is named by a scenario (§5.4);
+7. references from code: when `sources` is set, every ID and statement named in a tracked source file is defined, and no named statement is removed (§6.4); a former ID is an error, and a statement named without its namespace a warning;
+8. diagrams: each `mermaid` block declares a Mermaid diagram type and closes its blocks, no `;` stands in a sequence diagram, and none stands in a Specification; `docs/README.md` has a `## System` diagram and each architecture index one in its `Overview`; every current statement at a level of `scenario-levels` is named by a scenario (§5.4);
 9. terms: each term of the glossary is defined once (§5.5);
 10. review: as a warning, the items of a document changed since its `reviewed` commit (§5.6);
 11. map: as warnings, a document no chain of `click` links reaches from `docs/README.md`, a document missing from the `Overview` of its directory, and two documents joined by a scenario with no edge between them on a diagram that maps them; `docs/MAP.md`, when it exists, what `map.mjs` writes (§5.4, §5.7);
@@ -610,13 +691,13 @@ warning until it is restructured.
 after the tests, with the JUnit XML reports they produced. It checks, and exits non-zero on any error:
 
 1. every current statement that names test files has, for each of its levels, a passing test whose title carries its ID in a report of that level, no failing one, and none marked as expected to fail in those files, unless it cites a Finding that names the statement (§8.2). This is a search of the text and is best effort;
-2. every statement ID in a test title is defined and not removed;
+2. every statement ID in a test title is defined and not removed, one with a mistyped code included;
 3. every scenario has, for each level it requires (§5.4), a passing test whose title carries its ID and a statement it names at that level, in a report of that level, and no failing one;
 4. every scenario ID in a test title is defined, and no title carries the ID of a defined use case;
 5. every report is labeled with a declared level.
 
 It warns about a test that carries the ID of an `unverified` statement, and about a title with a word
-shaped like a use case ID that is not defined, such as `XJ45`. It treats a test whose `status` is
+shaped like a use case ID that is not defined, such as `GCP.J-45`. It treats a test whose `status` is
 `notrun` as skipped, and reads no outcome from captured output. It ignores the statements of a
 document with `conforms: false`.
 
@@ -625,11 +706,15 @@ the packages to release (§11.4) and checks, for each, that its new version is h
 statement changes since its baseline (§11.3). It also finds the edits since that baseline that shrink what a release proves, for the record (§11.2). With `--plan`, it writes those packages as JSON: name,
 manifest, version, baseline, required kind, and the RFCs for the release notes.
 
+`check-diagrams.mjs` runs as `node docs/tools/check-diagrams.mjs docs`. It parses every diagram of `docs/`,
+except in a document with `conforms: false`, with the `mermaid` of the project, and exits 1 for one that does not parse, and 2 when `mermaid` is not
+installed (§5.4).
+
 `review.mjs` and `map.mjs` write the review page (§5.6) and `docs/MAP.md` (§5.7); they check nothing.
 
 `record.mjs` runs as `node docs/tools/record.mjs docs --junit <level>=<report.xml> … [--defer <level>]
-[--reused <report.xml>=<run>:<commit>:<tree>] … --build passed|failed [--out verification.json]`. It runs the other three checkers itself, reads the test counts from the
-JUnit XML, writes the verification record (§11.2), and exits non-zero unless every check passed. A report
+[--reused <report.xml>=<run>:<commit>:<tree>] … --build passed|failed [--out verification.json]`. It runs `check-docs.mjs`, `check-results.mjs` and
+`check-release.mjs` itself, reads the test counts from the JUnit XML, writes the verification record (§11.2), and exits non-zero unless every check passed. A report
 given with `--reused` was written by the run `<run>`, which tested `<tree>` at `<commit>`; when that
 report does not hold for HEAD (§11.1), it writes no record and exits 2.
 
@@ -655,6 +740,13 @@ report does not hold for HEAD (§11.1), it writes no record and exits 2.
 - **From 5.1 to 5.2:** no document changes. CI MAY reuse the reports of an earlier run instead of running their tests again (§11.1); `record.mjs --reused` checks that they hold, and the record lists them under `reused` (§11.2). Vendor `tools/reuse.mjs` with `--update`.
 - **From 5.2 to 5.3:** no existing document needs editing. Set `two-plane-from` in `docs/README.md` to the number of the next RFC not yet written; until it is set, the checker warns. RFCs before `two-plane-from` keep the v5.x section order and remain frozen. RFCs from `two-plane-from` on use the Two-Plane layout (`Summary`, `Specification`, `Non-goals`, `Critique`, then `Implementation`, `Files`, `Tests`, `Steps`, `Verification`) and must pass the readability checks (§8.1). Existing conforming architecture documents report readability findings only as warnings.
 - **From 5.3 to 5.4:** no existing document needs editing. An RFC written from now on that changes more than two subsystems opens its Specification with a change map (§5.4). No checker looks for it.
+- **From 5.x to 6.0:** every ID gets a namespace, and every architecture document its background. Commit or finish the work on other branches first: the migration changes most files that name an ID.
+  1. Commit everything, so that git can undo the migration: it refuses to run over uncommitted changes, and in a project already migrated. Run `node <spec-workflow>/bin/migrate-6.mjs <project>`. It writes `docs/former-ids.md`, with a row for each prefix and code. The author chooses the words (§7.1).
+  2. Run it again. It gives each document the parts of §5.1, moves the reasons, closed findings, verifications and history to its background, gives a decision without an ID the next number, and lists each paragraph that may be one, and writes every ID of the documents and the code in its new form, frozen RFCs and changelogs aside. Links follow the headings that changed. It commits nothing. It lists each former code that stands alone in the text, such as `PGE` in a table: whether that is the code or a word, only a reader can tell.
+  3. Run `init.mjs <project> --update`, regenerate `docs/MAP.md`, and correct what `check-docs.mjs` reports.
+  4. Read the diff of the `Decisions` tables: each line is the title of a decision as it was, and may need shortening.
+  5. Set `landing-from` in `docs/README.md` to the number of the next RFC not yet written (§8.2), and add `check-diagrams.mjs` to CI (§5.4).
+  6. Split the documents, and rewrite the statements, that the checker says are too long (§5.1). They are warnings, so this can take its time.
 - **Versioning:** this file follows semantic versioning. A change that makes a conforming project fail a checker is a major version.
 
 ## 11. Integration and release
@@ -662,7 +754,7 @@ report does not hold for HEAD (§11.1), it writes no record and exits 2.
 ### 11.1 Integration
 
 CI runs on every push to the main branch and on every pull request into it. A push to any other
-branch runs nothing. CI runs, in order: the documentation checker, the build, the tests (writing
+branch runs nothing. CI runs, in order: the documentation checker, the diagram checker (§5.4), the build, the tests (writing
 a JUnit XML report per level), and `record.mjs`, which runs the results and release checkers and writes the
 verification record. CI keeps the record as an artifact of the run. A push to the main branch runs
 every level, or reuses its reports. A pull request MAY defer the levels it cannot run (§6.2).
@@ -694,16 +786,16 @@ every level, or reuses its reports. A pull request MAY defer the levels it canno
 ```json
 {
   "schema": 2,
-  "workflow": "5.4.0",
+  "workflow": "6.0.0",
   "commit": "<full commit hash>",
   "created": "2026-09-28T17:30:00.000Z",
   "checks": { "spec_check": "passed", "build": "passed", "tests": "passed", "test_traceability": "passed", "release_impact": "passed" },
-  "statements": { "total": 41, "verified": 37, "unverified": ["DEP-3", "SEC-7"], "new": ["STO-9"], "without_scenario": [], "level_gaps": [{ "id": "DEP-3", "applied": ["unit"], "missing": ["e2e"] }], "known_failures": [{ "id": "SEC-7", "finding": "SF3" }] },
+  "statements": { "total": 41, "verified": 37, "unverified": ["GCP.DEPLOYMENT-3", "SECRETS.READ-7"], "new": ["GCP.STORAGE-9"], "without_scenario": [], "level_gaps": [{ "id": "GCP.DEPLOYMENT-3", "applied": ["unit"], "missing": ["e2e"] }], "known_failures": [{ "id": "SECRETS.READ-7", "finding": "SECRETS.F-3" }] },
   "documents": { "total": 6, "reviewed": 5, "unreviewed": ["architecture/sign-in.md"] },
-  "use_cases": { "total": 2, "verified": 1, "unverified": ["AJ2"], "new": ["AJ3"] },
-  "scenarios": { "total": 3, "verified": 2, "unverified": ["AJ2a"], "new": ["AJ3a"], "uncovered": { "e2e": [] } },
+  "use_cases": { "total": 2, "verified": 1, "unverified": ["SIGNIN.J-2"], "new": ["SIGNIN.J-3"] },
+  "scenarios": { "total": 3, "verified": 2, "unverified": ["SIGNIN.J-2a"], "new": ["SIGNIN.J-3a"], "uncovered": { "e2e": [] } },
   "scenario_levels": ["e2e"],
-  "weakened": [{ "id": "DEP-3", "change": "level e2e lowered" }],
+  "weakened": [{ "id": "GCP.DEPLOYMENT-3", "change": "level e2e lowered" }],
   "weakened_since": ["@genoacms/core@0.6.0"],
   "tests": {
     "total": 124, "passed": 124, "failed": 0, "skipped": 0, "carrying_ids": 98,

@@ -32,13 +32,15 @@ The goal is strong: the Specifications alone should be enough to rebuild the sys
 | :-- | :-- |
 | [`WORKFLOW.md`](WORKFLOW.md) | the workflow: principles, roles, document formats, lifecycle, the checker's rules |
 | [`AGENTS.md`](AGENTS.md) | the block to put in your agents' instructions |
-| [`templates/`](templates/) | skeletons for the docs index, an architecture document, a directory index, the RFC list and a Two-Plane RFC, and worked examples: a component with its diagrams, use cases and scenarios, a Two-Plane RFC, and the index of a C library |
+| [`templates/`](templates/) | skeletons for the docs index, an architecture document and its background, a directory index, the RFC list and a Two-Plane RFC, and worked examples: a component with its diagrams, use cases and scenarios, a Two-Plane RFC, and the index of a C library |
 | [`tools/check-docs.mjs`](tools/check-docs.mjs) | the documentation checker, plain Node.js ≥ 20, no dependencies, with its tests; it also checks Mermaid diagrams and use cases |
 | [`tools/check-results.mjs`](tools/check-results.mjs) | the test results checker: reads JUnit XML and ties each statement to passing tests |
 | [`tools/check-release.mjs`](tools/check-release.mjs) | the release checker: packages to release, and whether each version is high enough for its statement changes |
 | [`tools/record.mjs`](tools/record.mjs) | runs the checkers and writes `verification.json`, the record a release is gated on |
 | [`tools/reuse.mjs`](tools/reuse.mjs) | says whether an earlier run's test reports hold for HEAD, so CI can skip those tests |
 | [`tools/review.mjs`](tools/review.mjs) | writes the review page of what changed since the author's review, and records a review with `--approve` |
+| [`tools/check-diagrams.mjs`](tools/check-diagrams.mjs) | parses every diagram with Mermaid itself; needs the development dependency `mermaid` |
+| [`bin/migrate-6.mjs`](bin/migrate-6.mjs) | migrates a project from 5.x to 6.0: the parts of its documents, their backgrounds, and every ID |
 | [`tools/map.mjs`](tools/map.mjs) | writes `docs/MAP.md`: the use cases by actor, the statements with what names them, and the documents the scenarios join |
 | [`bin/init.mjs`](bin/init.mjs) | sets up `docs/` in a project, or updates its vendored copy |
 
