@@ -100,3 +100,7 @@ The workflow borrows from projects that maintain large codebases over years:
 - **arc42 and Architecture Decision Records:** a fixed architecture outline, and decisions with context and consequences;
 - **RFC 2119 / RFC 8174:** normative key words;
 - **spec-driven agent tooling** such as GitHub Spec Kit and AWS Kiro.
+
+## License
+
+[MIT](LICENSE)
